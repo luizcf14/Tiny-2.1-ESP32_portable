@@ -32,6 +32,7 @@ flowchart TD
 | **04** | **Arquitetura Moderna (`TNY3-S3`)** | 5h | Projeta um modelo de ~5M–10M params com RoPE, GQA, SwiGLU, QAT (`int8`/`Q4_0`) e partição de 8 MB mapeada via `esp_partition_mmap` | [Abrir Módulo 4](./modulo-04-arquitetura-tny3-s3/README.md) |
 | **05** | **Fábrica de Dados e Destilação** | 4h | Gera datasets sintéticos limpos (Teacher → Student), implementa `<|act|>` e aposenta as regras manuais com Micro-RAG | [Abrir Módulo 5](./modulo-05-fabrica-dados-destilacao/README.md) |
 | **06** | **Projeto Final: Agente com SIMD e Dual-Core** | 5h | Acelera produto escalar com instruções vetoriais `PIE` (`128-bit`), separa Wi-Fi e inferência nos 2 núcleos e aciona hardware real | [Abrir Módulo 6](./modulo-06-agente-embarcado-simd/README.md) |
+| **07** | **Assistente Conversacional `TNY3-S3`** | 5h | Une BPE UTF-8, `TNY3` (`mmap` + PIE SIMD), histórico multi-turno e streaming SSE em um chatbot 100% offline no ESP32-S3 | [Abrir Módulo 7](./modulo-07-assistente-conversacional-tny3/README.md) |
 
 ---
 

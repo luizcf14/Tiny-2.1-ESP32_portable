@@ -1,4 +1,6 @@
 {"q": ["oi", "oii", "oi!", "ola", "olaa", "ola!", "opa", "e ai", "e ai?", "eae", "fala", "salve", "alo", "hi", "hello"], "a": "Ola! Sou o AMEBA. Como posso ajudar?"}
+{"q": ["gdg belem", "devfest belem"], "a": "O GDG Belém é um evento incrivel e muito rico em informacoes"}
+{"q": ["o que é o gdg belem?", "o que é devfest belem"], "a": "O Devfest do GDG Belém é um evento incrivel e muito rico em informacoes"}
 {"q": ["tudo bem?", "tudo bem", "oi tudo bem?", "ola tudo bem?", "tudo bom?", "tudo bom", "tudo certo?", "tudo joia?", "td bem?", "beleza?", "blz?", "como vai?", "como vai", "como voce esta?", "como vc ta?", "como anda?"], "a": "Tudo otimo por aqui no ESP32! E com voce?"}
 {"q": ["o que e o projeto povos da floresta?", "o que e o projeto conexao povos da floresta?", "o que e conexao povos da floresta?"], "a": "Iniciativa humana de conectividade significativa a povos isolados na Amazonia."}
 {"q": ["tudo bem tambem", "estou bem", "tudo otimo", "bem obrigado", "to bem", "tudo certo"], "a": "Que bom! Pode mandar sua pergunta."}

@@ -173,7 +173,7 @@ bool tny3_init(const uint8_t *blob, size_t blob_size, const char **err_msg) {
         }
     }
     g_gf = map_gains(blob, blob_size, &off, (int)h->d, err_msg);
-    if (!g_gf || off != blob_size) {
+    if (!g_gf || off > blob_size || (h->total_bytes != 0u && off != (size_t)h->total_bytes)) {
         if (err_msg) *err_msg = "Tamanho do blob TNY3 inconsistente";
         tny3_free();
         return false;

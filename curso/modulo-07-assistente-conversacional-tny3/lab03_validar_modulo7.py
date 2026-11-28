@@ -1,0 +1,187 @@
+#!/usr/bin/env python3
+"""Módulo 7 (Lab 3): Auditoria C/C++/INO de TinyChatS3, paridade BPE Python == C, RAG e TNY3."""
+
+from __future__ import annotations
+
+import bisect
+import pathlib
+import re
+import struct
+import sys
+import unicodedata
+
+if hasattr(sys.stdout, "reconfigure"):
+    sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+
+MODULE_DIR = pathlib.Path(__file__).resolve().parent
+COURSE_DIR = MODULE_DIR.parent
+MOD3_DIR = COURSE_DIR / "modulo-03-tokenizador-bpe-embarcado"
+MOD5_DIR = COURSE_DIR / "modulo-05-fabrica-dados-destilacao"
+
+for p in (MOD3_DIR, MOD5_DIR):
+    if str(p) not in sys.path:
+        sys.path.insert(0, str(p))
+
+from bpe_tokenizer import BYTE_OFFSET, TinyBPETokenizer, pretokenize_bytes  # noqa: E402
+from rag_builder import search_rag  # noqa: E402
+
+TNY3_HEADER_FMT = "<4sBBHHHHHHHHHfI"
+
+
+def strip_c_comments_and_strings(src: str) -> str:
+    pattern = re.compile(r'//[^\n]*|/\*.*?\*/|"(?:\\.|[^"\\])*"|\'(?:\\.|[^\'\\])*\'', re.S)
+    return pattern.sub(" ", src)
+
+
+def audit_tinychats3_sources() -> None:
+    print("=" * 88)
+    print("PARTE 1 — AUDITORIA ESTÁTICA DO FIRMWARE TinyChatS3")
+    print("=" * 88)
+    fw_dir = MODULE_DIR / "TinyChatS3"
+    c_files = sorted(fw_dir.glob("*.ino")) + sorted(fw_dir.glob("*.h")) + sorted(fw_dir.glob("*.cpp"))
+    assert len(c_files) >= 7, f"Esperado >= 7 arquivos em TinyChatS3/, encontrados {len(c_files)}"
+
+    for f in c_files:
+        raw = f.read_text(encoding="utf-8")
+        cleaned = strip_c_comments_and_strings(raw)
+        opens, closes = cleaned.count("{"), cleaned.count("}")
+        assert opens == closes, f"Chaves desbalanceadas em {f.name}: {{={opens} vs }}={closes}"
+
+    engine_cpp = (fw_dir / "tny3_engine.cpp").read_text(encoding="utf-8")
+    engine_clean = strip_c_comments_and_strings(engine_cpp)
+    for fn in ("sqrt", "exp", "log", "pow"):
+        if re.search(rf"\b{fn}\s*\(", engine_clean):
+            raise AssertionError(f"Função double {fn}() encontrada em tny3_engine.cpp (use {fn}f)")
+    if re.search(r"\bdouble\b", engine_clean):
+        raise AssertionError("Tipo 'double' encontrado em tny3_engine.cpp")
+    assert "aligned(16)" in engine_cpp, "Buffers SIMD precisam de __attribute__((aligned(16)))"
+    assert "tny3_step_sample" in engine_cpp, "tny3_step_sample() não encontrado em tny3_engine.cpp"
+    print(f"[OK] {len(c_files)} arquivos C/C++/INO validados (UTF-8, chaves balanceadas, float32 estrito, aligned(16)).")
+
+
+def check_bpe_c_parity() -> int:
+    print("\n" + "=" * 88)
+    print("PARTE 2 — PARIDADE BPE PYTHON == TinyChatS3/tiny_vocab.h")
+    print("=" * 88)
+    hdr_path = MODULE_DIR / "TinyChatS3" / "tiny_vocab.h"
+    bin_path = MODULE_DIR / "out" / "tiny_vocab.bin"
+    src = hdr_path.read_text(encoding="utf-8")
+
+    m_vocab = re.search(r"#define\s+TINY_BPE_VOCAB_SIZE\s+(\d+)", src)
+    m_pool = re.search(r"TINY_VOCAB_POOL\[\d+\]\s+PROGMEM\s*=\s*\{(.*?)\};", src, re.S)
+    m_slices = re.search(r"TINY_VOCAB_SLICES\[\d+\]\s+PROGMEM\s*=\s*\{(.*?)\};", src, re.S)
+    m_merges = re.search(r"TINY_BPE_MERGES\[\d+\]\s+PROGMEM\s*=\s*\{(.*?)\};", src, re.S)
+    assert m_vocab and m_pool and m_slices and m_merges, "Falha ao parsear TinyChatS3/tiny_vocab.h"
+    c_vocab_size = int(m_vocab.group(1))
+
+    pool = bytes(int(h, 16) for h in re.findall(r"0x([0-9A-Fa-f]{2})", m_pool.group(1)))
+    slices = [(int(o), int(l)) for o, l in re.findall(r"\{(\d+)u,(\d+)u\}", m_slices.group(1))]
+    merges = [
+        (int(l), int(r), int(m), int(rk))
+        for l, r, m, rk in re.findall(r"\{(\d+)u,(\d+)u,(\d+)u,(\d+)u\}", m_merges.group(1))
+    ]
+    if merges == [(0, 0, 0, 0)]:
+        merges = []
+    keys = [(l, r) for l, r, _, _ in merges]
+    assert keys == sorted(keys), "TINY_BPE_MERGES não está ordenado para busca binária em C!"
+    c_bytes = [pool[o : o + l] for o, l in slices]
+    merge_lookup = {(l, r): (m, rk) for l, r, m, rk in merges}
+
+    tok = TinyBPETokenizer.load_bin(bin_path)
+    assert tok.vocab_size == c_vocab_size == len(slices)
+
+    phrases = [
+        "Oi, tudo bem?",
+        "Olá! Qual é a capital do Pará?",
+        "Belém do Pará fica na Região Norte do Brasil.",
+        "Acentuação UTF-8: coração, ação, atenção, café, pão de queijo, 29°C.",
+        "<|bos|><|ctx|>[RAG] Proteja a cabeca.<|user|>o que fazer?<|assistant|>Vire de lado.<|eos|>",
+        "Como funciona o RoPE, GQA, SwiGLU e PIE SIMD no ESP32-S3?",
+        "Não tenho acesso à internet, rodo 100% offline na Flash.",
+        "Teste de números: 0, 1, 16MB, 240MHz, 115200 baud, 3.3V.",
+    ]
+
+    for sent in phrases:
+        py_ids = tok.encode(sent)
+        raw = unicodedata.normalize("NFC", sent).encode("utf-8")
+        c_ids: list[int] = []
+        for kind, val in pretokenize_bytes(raw):
+            if kind == 1:
+                c_ids.append(int(val))  # type: ignore[arg-type]
+                continue
+            seq = [b + BYTE_OFFSET for b in val]  # type: ignore[union-attr]
+            while len(seq) >= 2:
+                best_rank = 0xFFFFFFFF
+                best_pair = (0, 0)
+                best_merged = 0
+                best_pos = -1
+                for k in range(len(seq) - 1):
+                    pair = (seq[k], seq[k + 1])
+                    idx = bisect.bisect_left(keys, pair)
+                    if idx < len(keys) and keys[idx] == pair:
+                        m, rk = merge_lookup[pair]
+                        if rk < best_rank:
+                            best_rank, best_pos, best_pair, best_merged = rk, k, pair, m
+                if best_pos < 0:
+                    break
+                nxt: list[int] = []
+                i = 0
+                while i < len(seq):
+                    if i + 1 < len(seq) and (seq[i], seq[i + 1]) == best_pair:
+                        nxt.append(best_merged)
+                        i += 2
+                    else:
+                        nxt.append(seq[i])
+                        i += 1
+                seq = nxt
+            c_ids.extend(seq)
+
+        assert py_ids == c_ids, f"Divergência BPE em: {sent!r}"
+        decoded = b"".join(c_bytes[t] for t in c_ids).decode("utf-8")
+        assert decoded == unicodedata.normalize("NFC", sent)
+
+    print(f"[OK] {len(phrases)}/{len(phrases)} frases idênticas (Python == tiny_vocab.h, VOCAB={c_vocab_size}).")
+    return c_vocab_size
+
+
+def check_rag_and_tny3(expected_vocab: int) -> None:
+    print("\n" + "=" * 88)
+    print("PARTE 3 — VALIDAÇÃO DE MICRO-RAG E BINÁRIO TNY3")
+    print("=" * 88)
+    out_dir = MODULE_DIR / "out"
+    rag_blob = (out_dir / "rag_kb.bin").read_bytes()
+    title, body, sc = search_rag(rag_blob, "oleo pegou fogo na panela")
+    assert sc > 0.0 and "tampa" in body.lower(), f"Falha Micro-RAG: {title} / {body}"
+    print(f"[OK] Micro-RAG respondeu: '{title}' (score={sc:.1f})")
+
+    model_path = out_dir / "tny3_chat.bin"
+    if not model_path.exists():
+        model_path = out_dir / "tny3_chat_placeholder.bin"
+    assert model_path.exists(), "Nenhum binário TNY3 encontrado em out/. Execute lab01 ou lab02."
+
+    blob = model_path.read_bytes()
+    assert len(blob) >= 32 and len(blob) % 4 == 0
+    magic, ver, qmode, vocab, ctx, d, layers, qh, kvh, hid, _, _, theta, total_bytes = struct.unpack_from(
+        TNY3_HEADER_FMT, blob, 0
+    )
+    assert magic == b"TNY3" and ver == 1
+    assert total_bytes == len(blob), f"total_bytes={total_bytes} != {len(blob)}"
+    assert vocab == expected_vocab, (
+        f"Vocabulário do modelo ({vocab}) != tiny_vocab.h ({expected_vocab})"
+    )
+    print(
+        f"[OK] {model_path.name} válido ({len(blob):,} B | quant={qmode} | V={vocab} | "
+        f"CTX={ctx} | D={d} | L={layers} | Q={qh} | KV={kvh} | HID={hid} | theta={theta:.0f})"
+    )
+
+
+def main() -> int:
+    audit_tinychats3_sources()
+    vocab_sz = check_bpe_c_parity()
+    check_rag_and_tny3(vocab_sz)
+    print("\nALL MODULE 7 VALIDATIONS PASSED!")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

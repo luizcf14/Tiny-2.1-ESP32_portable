@@ -115,4 +115,4 @@ O script executa automaticamente:
 
 | Anterior | Índice | Próximo |
 | :--- | :---: | :--- |
-| [← Módulo 5: Fábrica de Dados e Destilação](../modulo-05-fabrica-dados-destilacao/README.md) | [Guia do Curso](../README.md) | [Voltar ao README Principal do Repo](../../README.md) |
+| [← Módulo 5: Fábrica de Dados e Destilação](../modulo-05-fabrica-dados-destilacao/README.md) | [Guia do Curso](../README.md) | [Módulo 7: Assistente Conversacional TNY3-S3 →](../modulo-07-assistente-conversacional-tny3/README.md) |

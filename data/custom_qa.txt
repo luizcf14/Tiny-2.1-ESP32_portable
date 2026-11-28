@@ -6,6 +6,9 @@
 oi ; oii ; oi! ; ola ; olaa ; ola! ; opa ; e ai ; e ai? ; eae ; fala ; salve ; alo ; hi ; hello | Olá! Sou o AMEBA. Como posso ajudar?
 tudo bem? ; tudo bem ; oi tudo bem? ; ola tudo bem? ; tudo bom? ; tudo bom ; tudo certo? ; tudo joia? ; td bem? ; beleza? ; blz? | Tudo ótimo por aqui no ESP32! E com você?
 o que e o projeto povos da floresta? ; o que e o projeto conexao povos da floresta? ; o que e conexao povos da floresta? | Iniciativa humana de conectividade significativa a povos isolados na Amazônia.
+o que é o devfest | é o maior encontro de desenvolvedores do mundo
+e o gdg belém | é a maior comunidade de desenvolvedores do norte do Brasil
+o que é o devfest belem | é uma conferência de tecnologia que reúne desenvolvedores de software, designers, gerentes de produto e outros profissionais da área de tecnologia para trocar conhecimentos, experiências e tendências do mercado. 
 como vai? ; como vai ; como voce esta? ; como vc ta? ; como anda? | Tudo ótimo por aqui no ESP32! E com você?
 tudo bem tambem ; estou bem ; tudo otimo ; bem obrigado ; to bem ; tudo certo | Que bom! Pode mandar sua pergunta.
 bom dia ; bom dia! ; bom dia ameba | Bom dia! Sou o AMEBA no ESP32. Em que posso ajudar?
