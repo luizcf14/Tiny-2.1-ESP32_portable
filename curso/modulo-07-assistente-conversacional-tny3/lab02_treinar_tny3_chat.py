@@ -29,7 +29,7 @@ for p in (MOD3_DIR, MOD4_DIR, MOD5_DIR, MODULE_DIR):
         sys.path.insert(0, str(p))
 
 from bpe_tokenizer import ASSISTANT_ID, BOS_ID, CTX_ID, EOS_ID, PAD_ID, USER_ID, TinyBPETokenizer  # noqa: E402
-from lab01_preparar_dataset_chat import build_multiturn_dialogues, build_rag_chat_examples, load_custom_qa_chats  # noqa: E402
+from lab01_preparar_dataset_chat import build_multiturn_dialogues, build_rag_chat_examples, load_custom_qa_groups  # noqa: E402
 from rag_builder import build_rag_bin, search_rag  # noqa: E402
 from tny3_model import (  # noqa: E402
     QUANT_INT8,
@@ -188,8 +188,13 @@ def main() -> int:
         eval_rows = [json.loads(l) for l in eval_jsonl.read_text(encoding="utf-8").splitlines() if l.strip()]
     else:
         rag_txt = MOD5_DIR / "data" / "fichas_emergencia_rag.txt"
+        qa_chats = [
+            {"ctx": "", "turns": [{"user": q, "assistant": ans}]}
+            for qs, ans in load_custom_qa_groups(MODULE_DIR.parent.parent / "data" / "custom_qa.jsonl")
+            for q in qs[:4]
+        ]
         all_rows = (
-            load_custom_qa_chats(MODULE_DIR.parent.parent / "data" / "custom_qa.jsonl")
+            qa_chats
             + build_multiturn_dialogues() * 3
             + build_rag_chat_examples(rag_txt) * 2
         )
@@ -281,13 +286,19 @@ def main() -> int:
     print(f"[EXPORT] Salvo em {args.model} ({len(blob):,} bytes) em {time.perf_counter() - t0:.2f}s")
 
     runner = QuantizedTny3Runner(blob, simd_int8_act=True)
+    rag_blob = rag_bin.read_bytes() if rag_bin.exists() else b""
     print("\n[PREVIEW QUANTIZADO NO CONJUNTO DE AVALIAÇÃO]")
     for item in eval_rows[:6]:
         first_u = str(item["turns"][0]["user"])
         ctx_str = str(item.get("ctx", "")).strip()
+        if not ctx_str and rag_blob:
+            _, rag_body, rag_sc = search_rag(rag_blob, first_u)
+            if rag_sc > 0.0 and rag_body:
+                ctx_str = f"[RAG] {rag_body[:160]}"
         p_str = "<|bos|>" + (f"<|ctx|>{ctx_str}" if ctx_str else "") + f"<|user|>{first_u}<|assistant|>"
         gen = runner.generate(tok.encode(p_str), eos_id=EOS_ID, max_new=48)
-        print(f"  U: {first_u}\n  A: {tok.decode(gen, skip_special=True).strip()}\n")
+        tag = " [RAG]" if ctx_str else ""
+        print(f"  U{tag}: {first_u}\n  A: {tok.decode(gen, skip_special=True).strip()}\n")
     return 0
 
 

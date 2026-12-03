@@ -734,3 +734,149 @@ preso em escombros o que fazer? ; pedir socorro em desabamento | Cubra boca/nari
 apagao prolongado o que fazer? ; posso usar gerador dentro de casa? | Use lanterna, feche a geladeira e NUNCA ligue gerador ou carvão em ambiente fechado!
 pane no carro na rodovia ; onde esperar socorro na estrada? | Ligue pisca-alerta, ponha triângulo a 30+ m e espere fora do carro atrás da mureta.
 dinheiro no kit de emergencia ; guardar documentos na catastrofe | Sem luz ou sinal, Pix e cartão param! Leve dinheiro trocado e documentos em saco vedado.
+
+# === MAPBIOMAS MINERACAO - COLECAO 11 (1985-2025): VISAO GERAL E METODO ===
+o que e mapbiomas mineracao? ; modulo mineracao mapbiomas | Mapeia expansão do garimpo, mineração industrial e revegetação no Brasil (1985-2025).
+o que e mapbiomas? ;  mapbiomas | É uma inicitiva que envolve universidades, empresas e ongs que busca mapear de forma continuada vários territorios no mundo, é um ambiente de rede comunitaria.
+frentes do factsheet mineracao ; produtos mineracao colecao 11 | Tem 3 frentes: Mapeamento Histórico (1985-2025), Monitor da Mineração e Pistas de Pouso.
+novidade da colecao 11 mineracao ; estado superficie mineracao | A Coleção 11 separa a superfície minerada em solo exposto ou sinal de revegetação.
+satelites mapbiomas mineracao ; metodo mapeamento mineracao | Usa deep learning sobre mosaicos anuais Landsat 5, 7, 8 e 9 (30 m) entre 1985 e 2025.
+licenca dados mapbiomas ; site mapbiomas mineracao | Dados públicos, abertos e gratuitos sob licença CC-BY em brasil.mapbiomas.org.
+
+# === EXPANSAO HISTORICA (1985-2025), REVEGETACAO E PADROES ===
+area minerada no brasil 2025 ; expansao mineracao 1985 2025 | Passou de 74 mil ha em 1985 para 690 mil ha em 2025 (+832% em 40 anos).
+area de garimpo no brasil em 2025 ; crescimento garimpo 1985 2025 | O garimpo cresceu 1.294% (13,9x), de 32 mil ha (1985) para 446 mil ha em 2025.
+mineracao industrial brasil em 2025 ; area industrial 1985 2025 | Cresceu 481% (5,8x), passando de 42 mil ha (1985) para 244 mil ha em 2025.
+garimpo vs industrial em 2025 ; percentual garimpo brasil | Em 2025, o garimpo representa 65% da área minerada (1,8x a mineração industrial).
+garimpo comparado a sao paulo ; tamanho garimpo brasil | A área de garimpo no Brasil (446 mil ha) equivale a 2,9 vezes a cidade de São Paulo.
+fases da mineracao no brasil ; periodo aceleracao garimpo | Expansão inicial (1985-1994), desaceleração (1995-2019) e aceleração (2020-2025).
+ritmo de aceleracao do garimpo ; crescimento anual garimpo 2020 | De 2020 a 2025, o garimpo cresceu 31 mil ha/ano (+9,3%) e a industrial 10 mil ha/ano.
+revegetacao no garimpo em 2025 ; solo exposto garimpo 2025 | Em 2025, 13,5% do garimpo (60 mil ha) teve revegetação e 386 mil ha são solo exposto.
+revegetacao industrial em 2025 ; solo exposto industrial 2025 | Em 2025, 9,3% da mineração industrial (23 mil ha) teve revegetação e 221 mil ha exposto.
+o que e revegetacao no mapbiomas ; revegetacao significa recuperacao? | Vegetação vista por satélite sobre área minerada; não é recuperação nem reflorestamento.
+diferenca garimpo e industrial ; como e o garimpo atual brasil | Industrial explora jazidas profundas; o garimpo atual é mecanizado, superficial e em rede.
+
+# === BIOMAS, ESTADOS E BACIAS HIDROGRAFICAS (2025) ===
+garimpo por bioma em 2025 ; qual bioma tem mais garimpo? | A Amazônia concentra 91,8% do garimpo (409.629 ha); Cerrado tem 6,6% e Mata Atlântica 1,3%.
+industrial por bioma em 2025 ; mineracao industrial amazonia | Industrial em 2025: Amazônia (96.070 ha; 39,4%), Mata Atlântica (37,9%) e Cerrado (16,1%).
+estados com mais garimpo 2025 ; ranking garimpo por estado | Top garimpo 2025: 1º Pará (255 mil ha; 57,2%), 2º MT (118 mil; 26,6%), 3º AM (28 mil).
+quarto e quinto estado garimpo ; rondonia maranhao garimpo 2025 | 4º Rondônia (16.530 ha; 3,7%), 5º Maranhão (8.863 ha; 2,0%) e 6º Roraima (5.873 ha).
+estados mineracao industrial 2025 ; ranking industrial estado | Top industrial 2025: 1º MG (87.361 ha; 35,8%), 2º PA (62.665 ha; 25,7%) e 3º GO (5,3%).
+quarto e quinto industrial 2025 ; am e sp mineracao industrial | 4º Amazonas (11.629 ha; 4,8%), 5º São Paulo (9.479 ha; 3,9%) e 6º Bahia (8.960 ha).
+garimpo nas bacias em 2025 ; concentracao garimpo bacias | Presente em 47 das 54 bacias; as 5 maiores concentram 86,0% (384 mil de 446 mil ha).
+top 5 bacias garimpo 2025 ; maiores bacias com garimpo | 1º Tapajós (253 mil ha), 2º Xingu (61 mil), 3º Madeira (31 mil), 4º Alto Paraguai, 5º Gurupi.
+bacia do tapajos no garimpo 2025 ; tapajos xingu madeira garimpo | A bacia do Tapajós reúne 56,7% do garimpo; com Xingu e Madeira soma 77,1% (344 mil ha).
+
+# === CONGLOMERADOS GARIMPEIROS E IDADE DO GARIMPO (2025) ===
+conglomerados na amazonia legal ; quantos conglomerados garimpo | 98,1% das 36.202 feições ficam a menos de 1 km de outra, formando 2.096 conglomerados.
+concentracao conglomerados 2025 ; 64 conglomerados garimpo | Na Amazônia Legal, 3 conglomerados somam 33% do garimpo, 10 somam 48% e 64 somam 78%.
+maior conglomerado garimpeiro ; tapajos maior conglomerado | 1º Tapajós/PA tem 55,7 mil ha (13% da Amazônia Legal), 87% em Itaituba e 70% na APA Tapajós.
+segundo maior conglomerado 2025 ; conglomerado norte de mt | 2º Norte de MT tem 44,4 mil ha (Peixoto de Azevedo 38%, Matupá 29%), fora de TIs e UCs.
+terceiro maior conglomerado ; terceiro conglomerado tapajos | 3º Tapajós/PA tem 42,1 mil ha (10%, 4.003 feições), 99% em Itaituba e 76% na APA Tapajós.
+idade do garimpo na amazonia ; garimpo recente amazonia 2025 | 54,3% do garimpo na Amazônia tem 10 anos ou menos (34,7% <=5 anos; 19,6% entre 5 e 10).
+idade do garimpo em tis 2025 ; garimpo recente terras indigenas | Em TIs, 75,4% do garimpo tem 10 anos ou menos (44,9% <=5 anos e 30,5% entre 5 e 10 anos).
+idade do garimpo em ucs 2025 ; garimpo recente unidades conservacao | Em UCs, 57,7% do garimpo tem 10 anos ou menos (35,0% <=5 anos e 22,7% entre 5 e 10 anos).
+
+# === GARIMPO EM TERRAS INDIGENAS, UCS E AREAS RESTRITAS (1985-2025) ===
+garimpo em tis 1985 2025 ; crescimento garimpo terras indigenas | Cresceu 19x desde 1985 (2.078 para 39.915 ha em 2025); desde 2015 cresce 33x mais/ano.
+garimpo em ucs 1985 2025 ; crescimento garimpo unidades conservacao | Cresceu 23x desde 1985 (5.907 para 136.695 ha em 2025), mais que dobrando desde 2015.
+tis com mais garimpo em 2025 ; ranking tis garimpo 2025 | 1º Kayapó (19.000 ha), 2º Munduruku (8.260), 3º Yanomami (5.136), 4º Sararé (4.010).
+ucs com mais garimpo em 2025 ; ranking ucs garimpo 2025 | 1º APA do Tapajós (91.649 ha), 2º FLONA Armana (12.271), 3º ESEC Juami-Japurá (4.090).
+ucs protecao integral garimpo ; top 10 ucs garimpo protecao | 3 das 10 UCs com mais garimpo são de proteção integral (ESEC Juami-Japurá, PARNA Rio Novo).
+garimpo em areas restritas 2025 ; percentual garimpo restrito | Em 2025, ao menos 12,3% (54.983 ha) do garimpo estava em TIs e UCs restritas à mineração.
+quais sao as areas restritas ; areas restritas a mineracao | Todas as TIs, UCs de Proteção Integral (ESEC, REBIO, PARNA, MONA, REVIS), RESEX e RPPN.
+
+# === MONITOR DA MINERACAO, PROCESSOS MINERARIOS E CFEM (2026) ===
+o que e monitor da mineracao ; para que serve monitor mineracao | Plataforma que cruza MapBiomas com SIGMINE/ANM e CFEM para apontar inconsistências, semanal.
+bases do monitor da mineracao ; quantas bases cruza o monitor | Cruza 7 bases oficiais: MMA, IBGE, FUNAI, ANM, IBAMA, MapBiomas e Solved.
+processos minerarios brasil 2026 ; quantos processos na anm | São 270.994 processos: 51,3% em pesquisa (139.002) e só 16,7% permitem aproveitamento.
+estados mais processos minerarios ; mg ba pa processos anm | MG (54.965; 20%), BA (32.111; 12%) e PA (24.434; 9%) somam 41% dos processos do país.
+processos com sinais mineracao ; processos mineracao detectada | 18.628 processos (6,9% de 270.994) tiveram mineração detectada pela Coleção 11 no polígono.
+processos em fase sem lavra ; mineracao sem permissao anm | Em 70,2% (13.075) dos processos com mineração, a fase não permite lavra; só 27,6% permitem.
+fases irregulares com mineracao ; quais fases sem aproveitamento | Req. Lavra Garimpeira (4.303; 23,1%), Aut. Pesquisa sem GU (4.028; 21,6%) e Req. Pesquisa.
+relatorio processo minerario ; o que mostra laudo monitor | Traz dados ANM, 9 cruzamentos, Landsat (30 m), Sentinel-2 (10 m), SEI e histórico da CFEM.
+o que e cfem na mineracao? ; o que significa cfem? | Compensação Financeira pela Exploração de Recursos Minerais, paga a municípios, estados e União.
+como estimar valor comercializado ; calculo cfem minerio ferro | Divide a CFEM recolhida pela alíquota ad valorem do minério (ex.: 3,5% no minério de ferro).
+o que e mend na mineracao? ; mineracao esperada nao detectada | MEND é processo em fase de lavra onde o satélite não detectou sinais de mineração.
+area embargada e fase inapropriada ; o que e transbordo de lavra | Embargada cruza embargo do IBAMA; fase inapropriada é lavra sem título ou guia válida.
+
+# === ALERTAS SEMANAIS DE GARIMPO E BALSAS GARIMPEIRAS (2026) ===
+alertas semanais de garimpo ; o que sao alertas garimpeiro | Detecção semanal com imagens Sentinel-2 (10 m) iniciada em 01/08/2026 no Monitor.
+area de interesse alertas 2026 ; quantas tis e ucs alertas | Abrange 7 TIs e 4 UCs (entorno 10 km), ampliada na TI Munduruku até o conglomerado Tapajós.
+total alertas garimpo 2026 ; alertas garimpo agosto novembro | De ago a 04/nov/2026 foram 4.931 alertas (8.536 ha), com pico em outubro (2.645 alertas).
+maior alerta de garimpo 2026 ; maior alerta individual 2026 | O maior alerta teve 109 ha na TI Aripuanã (MT), em 23/10/2026, sem processo minerário.
+alertas sem processo minerario ; garimpo ilegal alertas anm | 37% dos alertas (1.823 de 4.931) e 33,8% da área (2.884 ha) não tinham processo na ANM.
+alertas por fase do processo ; quantos alertas tem permissao | Só 6,75% (378) dos alertas permitem aproveitamento; 60,55% são em fase sem permissão.
+ucs com mais alertas 2026 ; apa tapajos alertas garimpo | APA Tapajós lidera UCs com 1.711 alertas (59,4%; 2.829 ha), seguida por FLOTA Paru (305).
+tis com mais alertas 2026 ; ranking tis alertas garimpo | Top TIs em alertas: 1º Kayapó (583), 2º Sararé (318), 3º Munduruku (200), 4º Yanomami (189).
+destaque ti aripuana alertas ; media por alerta ti aripuana | TI Aripuanã teve 100 alertas somando 569 ha (média 5,7 ha/alerta, 4,4x a da TI Kayapó).
+monitoramento balsas garimpeiras ; como detecta balsas por radar | Usa radar Sentinel-1 (banda C, a cada 12 dias, mesmo sob nuvens) com validação Sentinel-2.
+quais rios tem alerta de balsas ; rios monitorados balsas 2026 | Versão atual monitora balsas em 2 rios: Tapajós (PA, plumas) e Madeira (AM, persistência).
+balsas no rio tapajos 2026 ; deteccoes balsas tapajos | Foram 314 detecções no Tapajós (ago-out/2026): 132 ago, 110 set e 72 out (-45,5%).
+
+# === PISTAS DE POUSO NA AMAZONIA LEGAL (2025) ===
+pistas de pouso amazonia legal ; quantas pistas sem registro anac | 3.197 pistas mapeadas nos 9 estados em 2025; 56,7% (1.812) não têm registro na ANAC.
+pistas de pouso em tis e ucs ; pistas em areas protegidas 2025 | Em 2025 havia 346 pistas em Terras Indígenas (10,8%) e 529 em UCs (16,5% do total).
+pistas perto de garimpo 2025 ; pistas ate 5 km de garimpo | 501 pistas ficam a até 5 km de garimpo: 85,2% (427) sem registro e 70,7% em UCs ou TIs.
+municipios pistas perto garimpo ; itaituba pistas de pouso | Itaituba/PA concentra 247 pistas até 5 km de garimpo (49,3%); seguida por Jacareacanga (39).
+estados mais pistas amazonia ; ranking pistas pouso por estado | MT (1.182; 37%) e PA (992; 31%) somam 68% das pistas; seguem TO (264), RR (239) e MA (178).
+
+# === MAPBIOMAS: REDE, TECNOLOGIA E DADOS ABERTOS ===
+como funciona o mapbiomas? ; tecnologia usada no mapbiomas | Rede colaborativa que usa imagens Landsat (30 m desde 1985), IA e Google Earth Engine.
+qual ia o mapbiomas usa? ; algoritmo mapbiomas earth engine | Classifica pixels no Google Earth Engine com Random Forest e redes neurais (deep learning).
+onde baixar dados do mapbiomas? ; site estatisticas mapbiomas | Mapas em plataforma.brasil.mapbiomas.org, planilhas em /estatisticas e GeoTIFF em /downloads.
+dados do mapbiomas sao abertos? ; codigo do mapbiomas e aberto? | Sim! Mapas, estatísticas, metodologia (ATBD) e scripts GEE são gratuitos sob licença CC-BY.
+
+# === MAPBIOMAS: PESSOAS, COORDENACAO E INSTITUICOES ===
+quem coordena o mapbiomas? ; coordenacao geral mapbiomas | Tasso Azevedo é o coordenador-geral; Júlia Shimbo coordena a ciência e Marcos Rosa a técnica.
+quem e tasso azevedo? ; tasso azevedo mapbiomas | Tasso Azevedo é o coordenador-geral da rede colaborativa MapBiomas.
+quem e julia shimbo? ; julia shimbo mapbiomas | Júlia Shimbo atua na coordenação científica do MapBiomas Brasil.
+quem e marcos rosa? ; marcos rosa mapbiomas | Marcos Rosa atua na coordenação técnica do MapBiomas Brasil.
+quem e carlos souza jr? ; carlos souza mapbiomas imazon | Carlos Souza Jr. (Imazon) atua na coordenação técnico-científica, Amazônia e alertas.
+quem e ane alencar? ; ane alencar mapbiomas fogo | Ane Alencar (IPAM) coordena o bioma Cerrado e o tema transversal MapBiomas Fogo (GT Fogo).
+quem e laerte ferreira? ; laerte ferreira mapbiomas lapig | Laerte Ferreira (LAPIG/UFG) coordena equipes técnicas e o tema transversal de Pastagens.
+quem e cesar diniz? ; cesar diniz mapbiomas solved | César Diniz (Solved) atua no núcleo técnico de tecnologia, plataforma e Zona Costeira.
+quem e eduardo velez? ; eduardo velez mapbiomas pampa | Eduardo Vélez atua na coordenação do bioma Pampa e em iniciativas como o MapBiomas Alerta.
+quem e washington rocha? ; washington rocha mapbiomas uefs | Washington Rocha (UEFS) atua na coordenação e mapeamento da Caatinga, solo e fogo.
+quem coordena os biomas mapbiomas? ; instituicoes biomas mapbiomas | Amazônia (IPAM/Imazon), Cerrado (IPAM/LAPIG), Caatinga (Geodatin/UEFS) e Pampa (UFRGS).
+quem coordena mata atlantica? ; quem coordena pantanal mapbiomas | Mata Atlântica e Pantanal têm atuação da ArcPlan com SOS Mata Atlântica e SOS Pantanal.
+quem lidera temas transversais? ; instituicoes temas mapbiomas | LAPIG/UFG lidera Pastagem, IPAM lidera Fogo, Imazon atua em alertas e Solved na Zona Costeira.
+
+# === MAPBIOMAS: INICIATIVAS, MONITORES E REDE GLOBAL ===
+iniciativas do mapbiomas brasil ; quais monitores tem o mapbiomas? | Cobertura, Alerta, Fogo, Água, Solo, Mineração, Recuperação, Fiscalização e Crédito Rural.
+o que e mapbiomas cobertura? ; mapeamento anual uso da terra | Produto principal com séries anuais pixel a pixel de cobertura e uso da terra desde 1985.
+o que e mapbiomas alerta? ; o que e o relatorio rad? | Sistema que valida desmatamentos com alta resolução, gera laudos e publica o relatório RAD.
+monitor da fiscalizacao mapbiomas ; para que serve monitor fiscalizacao | Ferramenta ligada ao MapBiomas Alerta para acompanhar ações de fiscalização ambiental.
+o que e mapbiomas fogo? ; o que e o relatorio raf? | Mapeia cicatrizes de queimadas desde 1985, publica o RAF e dados mensais no Monitor do Fogo.
+o que e mapbiomas agua? ; como funciona monitor da agua | Quantifica mensal e anualmente a superfície de água (rios, lagos e represas) em 30 m desde 1985.
+modulo bacias hidrograficas ; o que e bacias mapbiomas? | Integra dados do MapBiomas Água com a ANA para monitorar espelhos d'água por bacia hidrográfica.
+o que e mapbiomas solo? ; estoque de carbono mapbiomas solo | Mapeia estoques e dinâmica de carbono orgânico e atributos do solo ligados ao uso da terra.
+monitor da recuperacao mapbiomas ; restauracao vegetacao mapbiomas | Mapeia e acompanha áreas em processo de regeneração e restauração de vegetação nativa.
+monitor do credito rural mapbiomas ; credito rural e desmatamento | Cruza dados de financiamento agropecuário com uso do solo e alertas de desmatamento.
+onde atua a rede mapbiomas? ; mapbiomas existe em outros paises? | Nasceu no Brasil e expandiu para América do Sul, México, Indonésia, Ásia e África.
+paises do mapbiomas global ; quais regioes na rede mapbiomas | Brasil, Amazônia, Chaco, Pampa, Peru, Colômbia, Bolívia, Chile, Argentina e Indonésia.
+
+# === MAPBIOMAS: ESTATISTICAS GERAIS DO BRASIL (40 ANOS) ===
+perda vegetacao nativa 40 anos ; quanto brasil desmatou 1985 | Em 40 anos, o Brasil perdeu cerca de 111,7 milhões de ha de vegetação nativa (> Bolívia).
+vegetacao nativa 1985 vs hoje ; quanto resta vegetacao nativa | Caiu de ~79-80% do território brasileiro em 1985 para cerca de 65% a 67% nas coleções atuais.
+causa transicao uso da terra ; conversao agropecuaria 40 anos | Mais da metade (56% a 60%) das transições em 40 anos foi conversão nativa para agropecuária.
+biomas que mais perderam mata ; perda amazonia e cerrado 40 anos | Amazônia e Cerrado lideram em perda absoluta; Cerrado e Pampa lideram em perda proporcional.
+quanto o cerrado perdeu 40 anos ; desmatamento cerrado mapbiomas | Balanços de 40 anos apontam perda de mais de 40 milhões de ha (~28% da cobertura original).
+pastagem e agricultura 40 anos ; avanco agropecuario mapbiomas | Pastagem puxou a abertura inicial; lavouras (soja) cresceram forte no Centro-Oeste e MATOPIBA.
+diferenca entre rad e raf ; o que mostram rad e raf? | O RAD consolida o desmatamento anual validado; o RAF detalha milhões de ha queimados por bioma.
+
+# === MAPBIOMAS: CLASSES DE COBERTURA E LEGENDA (NIVEIS 1 A 4) ===
+niveis da legenda mapbiomas ; como e organizada a legenda | Tem até 4 níveis hierárquicos: maioria vai ao nível 2 ou 3, e Agropecuária vai até o nível 4.
+grupos nivel 1 mapbiomas ; cinco grandes classes mapbiomas | Nível 1: Floresta, Vegetação Herbácea e Arbustiva, Agropecuária, Área não Vegetada e Água.
+classes de floresta nivel 2 ; subtipos de floresta mapbiomas | Floresta inclui Formação Florestal (ID 3), Savânica (ID 4), Mangue (ID 5) e Alagável (ID 6).
+vegetacao herbacea e arbustiva ; classes campestres mapbiomas | Inclui Campo Alagado e Pantanoso (ID 11), Formação Campestre (ID 12) e Apicum (ID 32).
+subdivisoes da agropecuaria ; classes agropecuaria mapbiomas | Divide-se em Pastagem (ID 15), Agricultura (Temporária/Perene) e Silvicultura (ID 9).
+cultivos nivel 4 mapbiomas ; culturas mapeadas mapbiomas | Nível 4 detalha lavouras como Soja (ID 39), Cana-de-açúcar (ID 20), Café (ID 46) e algodão.
+classes area nao vegetada e agua ; codigo urbana mineracao agua | Inclui Área Urbanizada (ID 24), Mineração (ID 30) e Rio, Lago e Oceano (ID 33).
+diferenca floresta e silvicultura ; codigo 3 vs codigo 9 mapbiomas | Formação Florestal (ID 3) é mata nativa; Silvicultura (ID 9) é floresta plantada.
+o que e apicum no mapbiomas? ; classe apicum codigo 32 | Planície costeira hipersalina natural (ID 32) ligada a manguezais, em Vegetação Herbácea.
+o que e formacao savanica? ; codigo 4 formacao savanica | Classe natural (ID 4) com árvores esparsas e estrato herbáceo, típica do Cerrado e Caatinga.
+o que e floresta alagavel? ; codigo 6 floresta alagavel | Classe florestal (ID 6) sujeita a inundações periódicas, como várzeas e igapós amazônicos.
+principais codigos pixel naturais ; codigos classes naturais mapbiomas | IDs naturais: 3 Floresta, 4 Savânica, 5 Mangue, 6 Alagável, 11 Campo Alagado, 12 Campestre.
+codigos uso antropico e agua ; codigos pasto soja cana cafe | IDs: 9 Silvicultura, 15 Pasto, 20 Cana, 24 Urbana, 30 Mineração, 33 Água, 39 Soja, 46 Café.
+como colorir mapa no qgis? ; arquivo qml legenda mapbiomas | Baixe o estilo .qml e tabelas de códigos em brasil.mapbiomas.org/downloads para os GeoTIFFs.

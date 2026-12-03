@@ -89,4 +89,4 @@ python curso/modulo-07-assistente-conversacional-tny3/lab02_treinar_tny3_chat.py
 
 | Anterior | Índice | Próximo |
 | :--- | :---: | :--- |
-| [← Módulo 6: Projeto Final — SIMD, Dual-Core e Agente Físico](../modulo-06-agente-embarcado-simd/README.md) | [Guia do Curso](../README.md) | [Voltar ao README Principal do Repo](../../README.md) |
+| [← Módulo 6: Projeto Final — SIMD, Dual-Core e Agente Físico](../modulo-06-agente-embarcado-simd/README.md) | [Guia do Curso](../README.md) | [Módulo 8 (Final): Copiloto MapBiomas (CSV → RAG/Pesos) →](../modulo-08-mapbiomas-rag-e-pesos-s3/README.md) |

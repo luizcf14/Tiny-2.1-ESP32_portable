@@ -46,6 +46,7 @@ typedef struct {
     int head_dim;
     int kv_dim;
     int groups;
+    int active_ctx_len;
     uint32_t kv_ram_bytes;
     bool using_psram;
 } Tny3Info;

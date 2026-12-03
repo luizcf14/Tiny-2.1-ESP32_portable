@@ -43,8 +43,7 @@ static float  __attribute__((aligned(16))) bup[TNY3_MAX_HID];
 static float  __attribute__((aligned(16))) bs[TNY3_MAX_CTX];
 static int8_t __attribute__((aligned(16))) bxq[TNY3_MAX_HID];
 
-static float *g_rope_cos = NULL;
-static float *g_rope_sin = NULL;
+static float g_rope_inv_freq[TNY3_MAX_D / 2];
 
 static inline float read_f32(const uint8_t *p) {
     float v;
@@ -98,9 +97,12 @@ static const uint8_t *map_gains(const uint8_t *blob, size_t blob_size, size_t *o
 
 static void *alloc_kv_mem(size_t bytes, bool *used_psram) {
 #ifdef ARDUINO
-    if (ESP.getFreeHeap() < 220000u && psramFound()) {
-        *used_psram = true;
-        return ps_malloc(bytes);
+    if (psramFound()) {
+        void *p = ps_malloc(bytes);
+        if (p) {
+            *used_psram = true;
+            return p;
+        }
     }
 #endif
     *used_psram = false;
@@ -114,8 +116,6 @@ void tny3_free(void) {
         free(g_ks[l]); g_ks[l] = NULL;
         free(g_vs[l]); g_vs[l] = NULL;
     }
-    free(g_rope_cos); g_rope_cos = NULL;
-    free(g_rope_sin); g_rope_sin = NULL;
     g_ready = false;
 }
 
@@ -180,31 +180,34 @@ bool tny3_init(const uint8_t *blob, size_t blob_size, const char **err_msg) {
     }
 
     int half_hd = g_info.head_dim / 2;
-    size_t rope_elems = (size_t)h->ctx_len * (size_t)half_hd;
-    g_rope_cos = (float *)malloc(rope_elems * sizeof(float));
-    g_rope_sin = (float *)malloc(rope_elems * sizeof(float));
-    if (!g_rope_cos || !g_rope_sin) {
-        if (err_msg) *err_msg = "Sem memória para cache RoPE";
-        tny3_free();
-        return false;
+    for (int i = 0; i < half_hd; i++) {
+        g_rope_inv_freq[i] = 1.0f / powf(h->rope_theta, (float)(2 * i) / (float)g_info.head_dim);
     }
-    for (int p = 0; p < (int)h->ctx_len; p++) {
-        for (int i = 0; i < half_hd; i++) {
-            float freq = 1.0f / powf(h->rope_theta, (float)(2 * i) / (float)g_info.head_dim);
-            float ang = (float)p * freq;
-            g_rope_cos[p * half_hd + i] = cosf(ang);
-            g_rope_sin[p * half_hd + i] = sinf(ang);
+
+    int eff_ctx = (int)h->ctx_len;
+#ifdef ARDUINO
+    if (!psramFound()) {
+        size_t free_heap = ESP.getFreeHeap();
+        size_t budget = (free_heap > 140000u) ? (free_heap - 140000u) : 32768u;
+        size_t bytes_per_tok = (size_t)h->layers * 2u * ((size_t)g_info.kv_dim + sizeof(float));
+        if (bytes_per_tok > 0u && (size_t)eff_ctx * bytes_per_tok > budget) {
+            int max_tok = (int)(budget / bytes_per_tok);
+            max_tok = (max_tok / 16) * 16;
+            if (max_tok < 64) max_tok = 64;
+            if (max_tok < eff_ctx) eff_ctx = max_tok;
         }
     }
+#endif
+    g_info.active_ctx_len = eff_ctx;
 
     bool any_psram = false;
     for (int l = 0; l < (int)h->layers; l++) {
         bool ps = false;
-        g_kc[l] = (int8_t *)alloc_kv_mem((size_t)h->ctx_len * (size_t)g_info.kv_dim, &ps);
+        g_kc[l] = (int8_t *)alloc_kv_mem((size_t)eff_ctx * (size_t)g_info.kv_dim, &ps);
         any_psram = any_psram || ps;
-        g_vc[l] = (int8_t *)alloc_kv_mem((size_t)h->ctx_len * (size_t)g_info.kv_dim, &ps);
-        g_ks[l] = (float *)alloc_kv_mem((size_t)h->ctx_len * sizeof(float), &ps);
-        g_vs[l] = (float *)alloc_kv_mem((size_t)h->ctx_len * sizeof(float), &ps);
+        g_vc[l] = (int8_t *)alloc_kv_mem((size_t)eff_ctx * (size_t)g_info.kv_dim, &ps);
+        g_ks[l] = (float *)alloc_kv_mem((size_t)eff_ctx * sizeof(float), &ps);
+        g_vs[l] = (float *)alloc_kv_mem((size_t)eff_ctx * sizeof(float), &ps);
         if (!g_kc[l] || !g_vc[l] || !g_ks[l] || !g_vs[l]) {
             if (err_msg) *err_msg = "Heap insuficiente para KV Cache GQA";
             tny3_free();
@@ -213,7 +216,7 @@ bool tny3_init(const uint8_t *blob, size_t blob_size, const char **err_msg) {
     }
 
     g_info.using_psram = any_psram;
-    g_info.kv_ram_bytes = (uint32_t)h->layers * (uint32_t)h->ctx_len * 2u *
+    g_info.kv_ram_bytes = (uint32_t)h->layers * (uint32_t)eff_ctx * 2u *
                           ((uint32_t)g_info.kv_dim + (uint32_t)sizeof(float));
     tny3_reset_kv_cache();
     g_ready = true;
@@ -227,10 +230,10 @@ Tny3MatvecMode tny3_get_matvec_mode(void) { return g_matvec_mode; }
 void tny3_reset_kv_cache(void) {
     if (!g_ready) return;
     for (int l = 0; l < (int)g_info.hdr.layers; l++) {
-        memset(g_kc[l], 0, (size_t)g_info.hdr.ctx_len * (size_t)g_info.kv_dim);
-        memset(g_vc[l], 0, (size_t)g_info.hdr.ctx_len * (size_t)g_info.kv_dim);
-        memset(g_ks[l], 0, (size_t)g_info.hdr.ctx_len * sizeof(float));
-        memset(g_vs[l], 0, (size_t)g_info.hdr.ctx_len * sizeof(float));
+        memset(g_kc[l], 0, (size_t)g_info.active_ctx_len * (size_t)g_info.kv_dim);
+        memset(g_vc[l], 0, (size_t)g_info.active_ctx_len * (size_t)g_info.kv_dim);
+        memset(g_ks[l], 0, (size_t)g_info.active_ctx_len * sizeof(float));
+        memset(g_vs[l], 0, (size_t)g_info.active_ctx_len * sizeof(float));
     }
 }
 
@@ -372,8 +375,13 @@ static void rms_norm(const float *x, const uint8_t *g, int d, float *y) {
 
 static void apply_rope_vec(float *vec, int n_heads, int hd, int pos) {
     int half = hd / 2;
-    const float *c = g_rope_cos + (size_t)pos * (size_t)half;
-    const float *s = g_rope_sin + (size_t)pos * (size_t)half;
+    float c[TNY3_MAX_D / 2];
+    float s[TNY3_MAX_D / 2];
+    for (int i = 0; i < half; i++) {
+        float ang = (float)pos * g_rope_inv_freq[i];
+        c[i] = cosf(ang);
+        s[i] = sinf(ang);
+    }
     for (int h = 0; h < n_heads; h++) {
         float *vh = vec + h * hd;
         for (int i = 0; i < half; i++) {
@@ -390,7 +398,7 @@ static inline float safe_exp(float x) {
 }
 
 int tny3_step_greedy(int tok, int p, float *out_logits) {
-    if (!g_ready || p < 0 || p >= (int)g_info.hdr.ctx_len) return 0;
+    if (!g_ready || p < 0 || p >= g_info.active_ctx_len || tok < 0 || tok >= (int)g_info.hdr.vocab_size) return 0;
     const int d = (int)g_info.hdr.d;
     const int hd = g_info.head_dim;
     const int kv_dim = g_info.kv_dim;
@@ -457,6 +465,8 @@ int tny3_step_greedy(int tok, int p, float *out_logits) {
         matvec_tny3(&g_wdown[l], bgate, bt, g_matvec_mode);
         for (int i = 0; i < d; i++) bx[i] += bt[i];
     }
+
+    if (!out_logits) return 0;
 
     rms_norm(bx, g_gf, d, bh);
     matvec_tny3(&g_emb, bh, out_logits, g_matvec_mode);

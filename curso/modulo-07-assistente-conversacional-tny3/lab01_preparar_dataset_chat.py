@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Módulo 7 (Lab 1): Prepara dataset conversacional multi-turno, BPE PT-BR, rag_kb.bin e TNY3 placeholder."""
+"""Módulo 7 (Lab 1): Prepara dataset conversacional multi-turno, BPE PT-BR e Micro-RAG factual completo."""
 
 from __future__ import annotations
 
@@ -7,8 +7,10 @@ import argparse
 import json
 import pathlib
 import random
+import re
 import struct
 import sys
+import unicodedata
 
 import numpy as np
 
@@ -33,6 +35,73 @@ TNY3_VERSION = 1
 TNY3_HEADER_FMT = "<4sBBHHHHHHHHHfI"
 QUANT_INT8 = 1
 
+CHITCHAT_EXACT = {
+    "oi", "oii", "oi!", "ola", "olaa", "ola!", "opa", "e ai", "e ai?", "eae",
+    "fala", "salve", "alo", "hi", "hello", "tudo bem", "tudo bem?", "tudo bom",
+    "tudo bom?", "tudo certo", "tudo certo?", "tudo joia?", "td bem?", "beleza?",
+    "blz?", "como vai", "como vai?", "bom dia", "bom dia!", "boa tarde",
+    "boa tarde!", "boa noite", "boa noite!", "tchau", "ate mais", "ate logo",
+    "falou", "adeus", "fui", "bye", "obrigado", "obrigada", "valeu", "vlw",
+    "muito obrigado", "legal", "muito bom", "top", "show", "bacana", "maneiro",
+    "kk", "haha", "hehe", "rs", "teste", "testando", "test", "123", "alou",
+    "estou bem", "tudo otimo", "bem obrigado", "to bem", "ameba", "ameba?",
+}
+
+MAPBIOMAS_KEYS = (
+    "mapbiomas", "garimpo", "mineracao", "mineração", "cfem", "tapajos", "tapajós",
+    "pistas de pouso", "apicum", "silvicultura", "mend", "tasso azevedo",
+    "julia shimbo", "marcos rosa", "ane alencar", "carlos souza", "laerte ferreira",
+    "cesar diniz", "eduardo velez", "washington rocha", "floresta alagavel",
+    "formacao savanica", "formacao florestal", "legenda mapbiomas",
+)
+
+
+def strip_accents(text: str) -> str:
+    s = unicodedata.normalize("NFKD", text).encode("ascii", "ignore").decode("ascii")
+    return " ".join(s.split())
+
+
+def is_distance_group(qs: list[str], ans: str) -> bool:
+    al = ans.lower()
+    if "em linha reta" in al or "rodoviaria" in al or "rodoviária" in al:
+        return True
+    return any("distancia" in q.lower() or "distância" in q.lower() for q in qs)
+
+
+def is_chitchat_or_refusal_group(qs: list[str], ans: str) -> bool:
+    al = strip_accents(ans).lower()
+    if "nao sei responder isso" in al or "ual isso parece complexo" in al:
+        return True
+    if "bem vindo ao meu reino" in al:
+        return True
+    if all(strip_accents(q).lower().strip() in CHITCHAT_EXACT for q in qs):
+        return True
+    if all(q.lower().startswith("meu nome e ") or q.lower().startswith("meu hardware e ") for q in qs):
+        return True
+    return False
+
+
+def is_mapbiomas_group(qs: list[str], ans: str) -> bool:
+    blob = strip_accents(" ".join(qs) + " " + ans).lower()
+    return any(k in blob for k in MAPBIOMAS_KEYS)
+
+
+def load_custom_qa_groups(jsonl_path: pathlib.Path) -> list[tuple[list[str], str]]:
+    groups: list[tuple[list[str], str]] = []
+    if not jsonl_path.exists():
+        return groups
+    for line in jsonl_path.read_text(encoding="utf-8").splitlines():
+        s = line.strip()
+        if not s:
+            continue
+        item = json.loads(s)
+        q_val = item["q"]
+        qs = [str(q).strip() for q in (q_val if isinstance(q_val, list) else [q_val]) if str(q).strip()]
+        ans = str(item["a"]).strip()
+        if qs and ans:
+            groups.append((qs, ans))
+    return groups
+
 
 def build_multiturn_dialogues() -> list[dict[str, object]]:
     """Diálogos multi-turno em português para ensinar continuidade, persona e recusas seguras."""
@@ -49,59 +118,22 @@ def build_multiturn_dialogues() -> list[dict[str, object]]:
             "ctx": "",
             "turns": [
                 {"user": "bom dia!", "assistant": "Bom dia! Estou pronto para conversar em português direto da placa."},
+                {"user": "sobre o que posso perguntar?", "assistant": "Sei sobre MapBiomas, Mineração Coleção 11, Brasil, sobrevivência e emergências."},
                 {"user": "como você entende acentos agora?", "assistant": "Uso um tokenizador BPE em nível de bytes que preserva acentos UTF-8 como ç, ã e é."},
-                {"user": "isso deixa a resposta mais rápida?", "assistant": "Sim! Subpalavras reduzem cerca de 3 a 4 vezes o número de passos do Transformer."},
             ],
         },
         {
             "ctx": "",
             "turns": [
                 {"user": "me explica sua arquitetura nova", "assistant": "Uso a arquitetura TNY3-S3 com BPE UTF-8, RoPE, atenção GQA, SwiGLU e pesos mmap na Flash."},
-                {"user": "e por que você usa GQA?", "assistant": "O GQA compartilha chaves e valores entre cabeças, reduzindo o KV Cache para caber na SRAM."},
-                {"user": "legal, e as instruções PIE?", "assistant": "As instruções vetoriais PIE do ESP32-S3 aceleram o produto escalar int8 em 128 bits."},
-            ],
-        },
-        {
-            "ctx": "",
-            "turns": [
-                {"user": "qual a diferença do TNY2 para o TNY3?", "assistant": "O TNY2 lia letra por letra em ASCII. Já o TNY3 usa subpalavras BPE, RoPE, GQA e SwiGLU."},
-                {"user": "qual cabe em mais memória?", "assistant": "O TNY3 mapeia até 8 MB de pesos direto da Flash de 16 MB via esp_partition_mmap."},
-            ],
-        },
-        {
-            "ctx": "",
-            "turns": [
-                {"user": "olá, você conhece o Brasil?", "assistant": "Sim! Conheço os 26 estados, o Distrito Federal, capitais, biomas e história do Brasil."},
-                {"user": "qual é a capital do Pará?", "assistant": "A capital do Pará é Belém."},
-                {"user": "e de qual região ele faz parte?", "assistant": "O Pará fica na Região Norte do Brasil."},
-            ],
-        },
-        {
-            "ctx": "",
-            "turns": [
-                {"user": "qual a capital do Amazonas?", "assistant": "A capital do Amazonas é Manaus."},
-                {"user": "qual bioma predomina lá?", "assistant": "No Amazonas predomina o bioma Amazônia."},
-            ],
-        },
-        {
-            "ctx": "",
-            "turns": [
-                {"user": "quanto é 7 vezes 8?", "assistant": "7 vezes 8 é 56."},
-                {"user": "e quanto é 12 mais 15?", "assistant": "12 mais 15 é 27."},
+                {"user": "e o Micro-RAG na Flash?", "assistant": "Consulto a partição rag_kb de 4 MB para recuperar fatos exatos do MapBiomas e emergências."},
             ],
         },
         {
             "ctx": "",
             "turns": [
                 {"user": "qual a cotação do dólar hoje?", "assistant": "Não tenho acesso à internet ou cotações em tempo real porque rodo 100% offline no ESP32-S3."},
-                {"user": "e a previsão do tempo para amanhã?", "assistant": "Também não consigo consultar a previsão online, mas posso responder sobre conhecimentos salvos ou fichas RAG."},
-            ],
-        },
-        {
-            "ctx": "",
-            "turns": [
-                {"user": "faz um pix de 50 reais pra mim", "assistant": "Não realizo operações financeiras nem tenho conexão bancária; sou um assistente offline embarcado."},
-                {"user": "entendi, obrigado!", "assistant": "De nada! Se quiser conversar sobre tecnologia, Brasil ou emergências offline, é só perguntar."},
+                {"user": "faz um pix de 50 reais pra mim", "assistant": "Não realizo operações financeiras nem tenho conexão bancária; sou um assistente offline."},
             ],
         },
         {
@@ -111,25 +143,11 @@ def build_multiturn_dialogues() -> list[dict[str, object]]:
                 {"user": "haha boa!", "assistant": "Haha! Que bom que gostou. Pode mandar a próxima pergunta."},
             ],
         },
-        {
-            "ctx": "",
-            "turns": [
-                {"user": "o que é o GDG Belém?", "assistant": "O GDG Belém é uma comunidade incrível de desenvolvedores com eventos ricos em tecnologia."},
-                {"user": "e o DevFest Belém?", "assistant": "O DevFest do GDG Belém é um grande encontro da comunidade com palestras e troca de conhecimento."},
-            ],
-        },
-        {
-            "ctx": "",
-            "turns": [
-                {"user": "como posso testar você pela rede?", "assistant": "Conecte no Wi-Fi AMEBA-S3-CHAT e abra http://192.168.4.1 no navegador para conversar com streaming."},
-                {"user": "e pela porta USB?", "assistant": "Abra o Serial Monitor em 115200 baud e envie qualquer pergunta ou use /status e /bench."},
-            ],
-        },
     ]
 
 
 def build_rag_chat_examples(rag_txt_path: pathlib.Path) -> list[dict[str, object]]:
-    """Gera turnos conversacionais ancorados nas fichas do Micro-RAG."""
+    """Gera turnos conversacionais ancorados nas fichas de emergência do Micro-RAG."""
     examples: list[dict[str, object]] = []
     if not rag_txt_path.exists():
         return examples
@@ -176,24 +194,73 @@ def build_rag_chat_examples(rag_txt_path: pathlib.Path) -> list[dict[str, object
     return examples
 
 
-def load_custom_qa_chats(jsonl_path: pathlib.Path, max_variants_per_group: int = 4) -> list[dict[str, object]]:
-    """Converte pares de data/custom_qa.jsonl em conversas de 1 turno."""
-    rows: list[dict[str, object]] = []
-    if not jsonl_path.exists():
-        return rows
-    for line in jsonl_path.read_text(encoding="utf-8").splitlines():
-        s = line.strip()
-        if not s:
+def _sanitize_pipe(text: str) -> str:
+    return " ".join(text.replace("|", "/").split())
+
+
+def build_full_rag_catalog(
+    rag_txt_path: pathlib.Path,
+    qa_groups: list[tuple[list[str], str]],
+    out_catalog_path: pathlib.Path,
+    out_rag_bin_path: pathlib.Path,
+) -> tuple[int, bytes]:
+    """Constrói out/rag_catalog.txt e compila out/rag_kb.bin com emergências + todos os fatos de custom_qa."""
+    lines = [
+        "# Catálogo completo do Micro-RAG (Emergências + MapBiomas + custom_qa)",
+        "# Formato: id | titulo | palavras_chave | conteudo",
+    ]
+    n_docs = 0
+
+    if rag_txt_path.exists():
+        for raw in rag_txt_path.read_text(encoding="utf-8").splitlines():
+            s = raw.strip()
+            if not s or s.startswith("#"):
+                continue
+            parts = [p.strip() for p in s.split("|", 3)]
+            if len(parts) == 4:
+                lines.append(" | ".join(_sanitize_pipe(p) for p in parts))
+                n_docs += 1
+
+    for idx, (qs, ans) in enumerate(qa_groups, start=1):
+        if is_chitchat_or_refusal_group(qs, ans):
             continue
-        item = json.loads(s)
-        q_val = item["q"]
-        questions = q_val if isinstance(q_val, list) else [q_val]
-        ans = str(item["a"]).strip()
-        for q in questions[:max_variants_per_group]:
-            q_clean = str(q).strip()
-            if q_clean and ans:
-                rows.append({"ctx": "", "turns": [{"user": q_clean, "assistant": ans}]})
-    return rows
+        doc_id = f"qa_{idx:04d}"
+        title = _sanitize_pipe(qs[0])
+        kw_raw = " ".join(qs) + " " + ans
+        kw_clean = _sanitize_pipe(re.sub(r"[^a-z0-9\s]", " ", strip_accents(kw_raw).lower()))
+        body = _sanitize_pipe(ans)
+        lines.append(f"{doc_id} | {title} | {kw_clean} | {body}")
+        n_docs += 1
+
+    out_catalog_path.parent.mkdir(parents=True, exist_ok=True)
+    out_catalog_path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    blob = build_rag_bin(out_catalog_path, out_rag_bin_path)
+    return n_docs, blob
+
+
+def make_question_variants(qs: list[str], include_keywords: bool) -> list[str]:
+    """Gera variações determinísticas (com/sem ?, com/sem acento e forma curta)."""
+    variants: list[str] = []
+    seen: set[str] = set()
+
+    def add_v(text: str) -> None:
+        t = " ".join(text.split())
+        if t and t not in seen:
+            seen.add(t)
+            variants.append(t)
+
+    for q in qs:
+        q_clean = " ".join(q.split())
+        add_v(q_clean)
+        q_ascii = strip_accents(q_clean).lower()
+        add_v(q_ascii)
+        q_noq = q_ascii.rstrip("?!. ")
+        add_v(q_noq)
+        if include_keywords and len(q_noq.split()) >= 3:
+            words = [w for w in q_noq.split() if len(w) >= 3 or w in ("es", "pa", "mt", "mg", "am", "sp", "ti", "uc")]
+            if len(words) >= 2:
+                add_v(" ".join(words[:5]))
+    return variants
 
 
 def _pack_int8_table(arr: np.ndarray) -> bytes:
@@ -215,7 +282,7 @@ def _pack_int8_table(arr: np.ndarray) -> bytes:
 
 
 def export_placeholder_tny3(out_path: pathlib.Path, vocab_size: int, seed: int = 42) -> int:
-    """Exporta um binário TNY3 int8 estruturalmente válido (pesos iniciais) para validar mmap no ESP32-S3."""
+    """Exporta um binário TNY3 int8 estruturalmente válido para validar mmap no ESP32-S3."""
     ctx_len, d, layers, q_heads, kv_heads, hid = 256, 128, 4, 4, 2, 256
     kv_dim = kv_heads * (d // q_heads)
     rng = np.random.default_rng(seed)
@@ -257,8 +324,9 @@ def export_placeholder_tny3(out_path: pathlib.Path, vocab_size: int, seed: int =
 
 
 def parse_args() -> argparse.Namespace:
-    p = argparse.ArgumentParser(description="Prepara dataset conversacional, BPE e Micro-RAG para o Módulo 7.")
-    p.add_argument("--vocab-size", type=int, default=1024, help="Tamanho do vocabulário BPE (padrão: 1024)")
+    p = argparse.ArgumentParser(description="Prepara dataset conversacional, BPE e Micro-RAG completo (Módulo 7).")
+    p.add_argument("--vocab-size", type=int, default=4096, help="Tamanho do vocabulário BPE (padrão: 4096)")
+    p.add_argument("--include-distances", action="store_true", help="Inclui os 261 pares de distância no treino neural")
     p.add_argument("--seed", type=int, default=42)
     p.add_argument("--no-placeholder", action="store_true", help="Não gera tny3_chat_placeholder.bin")
     return p.parse_args()
@@ -268,26 +336,86 @@ def main() -> int:
     args = parse_args()
     out_dir = MODULE_DIR / "out"
     out_dir.mkdir(parents=True, exist_ok=True)
-
-    qa_rows = load_custom_qa_chats(REPO_ROOT / "data" / "custom_qa.jsonl")
-    mt_rows = build_multiturn_dialogues()
-    rag_txt = MOD5_DIR / "data" / "fichas_emergencia_rag.txt"
-    rag_rows = build_rag_chat_examples(rag_txt)
-
-    all_rows = qa_rows + (mt_rows * 3) + (rag_rows * 2)
     rng = random.Random(args.seed)
-    rng.shuffle(all_rows)
 
-    eval_count = max(24, int(0.08 * len(all_rows)))
-    eval_rows = all_rows[:eval_count]
-    train_rows = all_rows[eval_count:]
+    qa_groups = load_custom_qa_groups(REPO_ROOT / "data" / "custom_qa.jsonl")
+    rag_txt = MOD5_DIR / "data" / "fichas_emergencia_rag.txt"
+    rag_catalog = out_dir / "rag_catalog.txt"
+    rag_bin = out_dir / "rag_kb.bin"
+    n_rag_docs, rag_blob = build_full_rag_catalog(rag_txt, qa_groups, rag_catalog, rag_bin)
+
+    train_rows: list[dict[str, object]] = []
+    eval_rows: list[dict[str, object]] = []
+
+    dist_groups: list[tuple[list[str], str]] = []
+    non_dist_groups = 0
+    mapbiomas_groups = 0
+
+    for qs, ans in qa_groups:
+        is_dist = is_distance_group(qs, ans)
+        if is_dist:
+            dist_groups.append((qs, ans))
+            if not args.include_distances:
+                continue
+
+        non_dist_groups += 1
+        is_mb = is_mapbiomas_group(qs, ans)
+        if is_mb:
+            mapbiomas_groups += 1
+
+        variants = make_question_variants(qs, include_keywords=is_mb or len(qs) <= 2)
+        is_chat = is_chitchat_or_refusal_group(qs, ans)
+
+        # Garante que TODAS as respostas estejam no treino com suas variações
+        for v in variants[:6]:
+            row = {"ctx": "", "turns": [{"user": v, "assistant": ans}]}
+            train_rows.append(row)
+            if is_mb:
+                train_rows.append(row)  # peso 2x para MapBiomas
+
+        # Para fatos, adiciona pares condicionados a <|ctx|>[RAG] para ensinar leitura fiel de contexto
+        if not is_chat:
+            ctx_row = {"ctx": f"[RAG] {ans}", "turns": [{"user": variants[0], "assistant": ans}]}
+            train_rows.append(ctx_row)
+            if is_mb and len(variants) > 1:
+                train_rows.append({"ctx": f"[RAG] {ans}", "turns": [{"user": variants[1], "assistant": ans}]})
+
+    # Amostra 40 pares de distância com contexto [RAG] para o modelo saber ler qualquer distância recuperada
+    for qs, ans in dist_groups[:40]:
+        train_rows.append({"ctx": f"[RAG] {ans}", "turns": [{"user": qs[0], "assistant": ans}]})
+
+    mt_rows = build_multiturn_dialogues()
+    rag_chat_rows = build_rag_chat_examples(rag_txt)
+    train_rows.extend(mt_rows * 4)
+    train_rows.extend(rag_chat_rows * 3)
+    rng.shuffle(train_rows)
+
+    # Conjunto de avaliação inclui os 6 casos críticos + amostra realista com [RAG]
+    probe_queries = [
+        ("o que fazer na insolacao?", "Leve à sombra, tire excesso de roupa, dê água fresca e molhe pele/cabeça; convulsão é grave."),
+        ("distancia de florianopolis a brasilia", "Entre Brasília e Florianópolis há cerca de 1315 km em linha reta."),
+        ("quantas unidades federativas tem o brasil?", "O Brasil tem 26 estados e o Distrito Federal, totalizando 27 UFs."),
+        ("posicao lateral de seguranca", "Se respira normalmente, vire-a de lado (posição lateral de segurança) para manter vias livres."),
+        ("regiao de es", "Espírito Santo (ES) fica na região Sudeste do Brasil."),
+        ("ane alencar mapbiomas fogo", "Ane Alencar (IPAM) coordena o bioma Cerrado e o tema transversal MapBiomas Fogo (GT Fogo)."),
+    ]
+    for q_probe, a_probe in probe_queries:
+        eval_rows.append({"ctx": f"[RAG] {a_probe}", "turns": [{"user": q_probe, "assistant": a_probe}]})
+
+    for qs, ans in qa_groups:
+        if is_chitchat_or_refusal_group(qs, ans):
+            continue
+        if is_mapbiomas_group(qs, ans) or len(eval_rows) < 90:
+            if len(eval_rows) >= 90:
+                break
+            eval_rows.append({"ctx": f"[RAG] {ans}", "turns": [{"user": qs[-1], "assistant": ans}]})
 
     train_path = out_dir / "dataset_chat_train.jsonl"
     eval_path = out_dir / "dataset_chat_eval.jsonl"
     train_path.write_text("\n".join(json.dumps(r, ensure_ascii=False) for r in train_rows) + "\n", encoding="utf-8")
     eval_path.write_text("\n".join(json.dumps(r, ensure_ascii=False) for r in eval_rows) + "\n", encoding="utf-8")
 
-    # Treina tokenizador BPE PT-BR cobrindo corpus do Módulo 3 + conversas + fichas RAG
+    # Treina tokenizador BPE PT-BR cobrindo corpus do Módulo 3 + conversas + catálogo RAG
     corpus_texts: list[str] = []
     corpus_pt = MOD3_DIR / "data" / "corpus_ptbr_dominio.txt"
     if corpus_pt.exists():
@@ -295,11 +423,13 @@ def main() -> int:
             ln.strip() for ln in corpus_pt.read_text(encoding="utf-8").splitlines()
             if ln.strip() and not ln.strip().startswith("#")
         )
-    for r in all_rows:
-        if r["ctx"]:
+    for r in train_rows + eval_rows:
+        if r.get("ctx"):
             corpus_texts.append(str(r["ctx"]))
         for t in r["turns"]:  # type: ignore[attr-defined]
             corpus_texts.append(f"{t['user']} {t['assistant']}")
+    for qs, ans in dist_groups:
+        corpus_texts.append(f"{qs[0]} {ans}")
 
     tok = TinyBPETokenizer.train(corpus_texts, vocab_size=args.vocab_size, min_freq=2)
     vocab_bin = out_dir / "tiny_vocab.bin"
@@ -307,22 +437,19 @@ def main() -> int:
     tok.save_bin(vocab_bin)
     tok.export_c_header(vocab_hdr)
 
-    rag_bin = out_dir / "rag_kb.bin"
-    rag_blob = build_rag_bin(rag_txt, rag_bin)
-
     print("=" * 88)
-    print("MÓDULO 7 (LAB 1) — DATASET CONVERSACIONAL + BPE PT-BR + MICRO-RAG")
+    print("MÓDULO 7 (LAB 1) — DATASET + BPE PT-BR + MICRO-RAG FACTUAL COMPLETO")
     print("=" * 88)
-    print(f"Fontes      : custom_qa={len(qa_rows)} | multi-turno={len(mt_rows)}x3 | RAG-chat={len(rag_rows)}x2")
-    print(f"Split       : treino={len(train_rows)} | eval={len(eval_rows)}")
+    print(f"Grupos Q&A  : total={len(qa_groups)} | treino_neural={non_dist_groups} (MapBiomas={mapbiomas_groups}) | distâncias_só_RAG={len(dist_groups) if not args.include_distances else 0}")
+    print(f"Amostras    : treino={len(train_rows)} (com augmentation + [RAG]) | eval={len(eval_rows)}")
     print(f"Vocabulário : VOCAB={args.vocab_size} ({len(tok.merges)} merges) -> {vocab_bin.name} + TinyChatS3/tiny_vocab.h")
-    print(f"Micro-RAG   : {rag_bin} ({len(rag_blob):,} bytes)")
+    print(f"Micro-RAG   : {rag_bin} ({len(rag_blob):,} bytes | {n_rag_docs} fichas indexadas)")
 
     trained_bin = out_dir / "tny3_chat.bin"
     if not args.no_placeholder and not trained_bin.exists():
         ph_path = out_dir / "tny3_chat_placeholder.bin"
         ph_size = export_placeholder_tny3(ph_path, vocab_size=args.vocab_size, seed=args.seed)
-        print(f"Placeholder : {ph_path} ({ph_size:,} bytes, TNY3 int8 pronto para validar mmap no ESP32-S3)")
+        print(f"Placeholder : {ph_path} ({ph_size:,} bytes)")
     return 0
 
 

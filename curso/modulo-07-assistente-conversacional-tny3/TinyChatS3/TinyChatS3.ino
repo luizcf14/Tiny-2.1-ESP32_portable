@@ -34,8 +34,8 @@
 #endif
 
 static const char *AP_SSID = "AMEBA-S3-CHAT";
-static const int MAX_HISTORY_TURNS = 4;
-static const int MAX_GEN_TOKENS = 96;
+static const int MAX_HISTORY_TURNS = 2;
+static const int MAX_GEN_TOKENS = 64;
 
 WebServer server(80);
 DNSServer dnsServer;
@@ -44,9 +44,12 @@ static bool g_modelLoaded = false;
 static bool g_vocabMismatch = false;
 static bool g_ragLoaded = false;
 static bool g_ragEnabled = true;
+static bool g_ragDirect = true;
 static float g_temperature = 0.0f;
 static uint32_t g_rngState = 0x13572468u;
 static volatile bool g_busy = false;
+static volatile bool g_abortGen = false;
+static volatile bool g_workerRunning = false;
 
 static float *g_logits = NULL;
 static const void *g_modelMmap = NULL;
@@ -69,10 +72,18 @@ typedef struct {
   bool clear_history;
 } ChatJob;
 
+enum MsgKind {
+  MSG_CHUNK = 0,
+  MSG_PROGRESS = 1,
+  MSG_DONE = 2
+};
+
 typedef struct {
+  uint8_t kind;
   char text[64];
-  bool done;
   int tokens;
+  int prog_cur;
+  int prog_total;
   uint32_t elapsed_ms;
   bool rag_used;
 } StreamMsg;
@@ -108,15 +119,25 @@ static void appendJsonEscaped(String &dst, const char *s) {
   }
 }
 
-static void pushStreamChunk(const char *txt, bool done, int tokens, uint32_t ms, bool rag_used) {
+static void pushStreamMsg(uint8_t kind, const char *txt, int tokens, uint32_t ms, bool rag_used, int pcur, int ptot) {
   StreamMsg m;
   memset(&m, 0, sizeof(m));
+  m.kind = kind;
   if (txt) snprintf(m.text, sizeof(m.text), "%s", txt);
-  m.done = done;
   m.tokens = tokens;
+  m.prog_cur = pcur;
+  m.prog_total = ptot;
   m.elapsed_ms = ms;
   m.rag_used = rag_used;
-  xQueueSend(g_streamQueue, &m, portMAX_DELAY);
+  xQueueSend(g_streamQueue, &m, (kind == MSG_DONE) ? pdMS_TO_TICKS(500) : pdMS_TO_TICKS(1500));
+}
+
+static void waitWorkerIdle(uint32_t max_wait_ms) {
+  uint32_t t0 = millis();
+  while (g_workerRunning && (millis() - t0) < max_wait_ms) {
+    xQueueReset(g_streamQueue);
+    delay(20);
+  }
 }
 
 static void pushHistoryTurn(const char *u, const char *a) {
@@ -174,44 +195,75 @@ static void chatWorkerTask(void *pv) {
 
   for (;;) {
     if (xQueueReceive(g_jobQueue, &job, portMAX_DELAY) != pdTRUE) continue;
+    g_workerRunning = true;
 
     if (job.clear_history) {
       g_histCount = 0;
-      pushStreamChunk("", true, 0, 0, false);
+      pushStreamMsg(MSG_DONE, "", 0, 0, false, 0, 0);
+      g_workerRunning = false;
       continue;
     }
 
     if (!g_modelLoaded || !g_logits) {
-      pushStreamChunk("Particao model_bin vazia ou invalida. Grave tny3_chat.bin em 0x290000.", false, 0, 0, false);
-      pushStreamChunk("", true, 0, 0, false);
+      pushStreamMsg(MSG_CHUNK, "Particao model_bin vazia ou invalida. Grave tny3_chat.bin em 0x290000.", 0, 0, false, 0, 0);
+      pushStreamMsg(MSG_DONE, "", 0, 0, false, 0, 0);
+      g_workerRunning = false;
       continue;
     }
     if (g_vocabMismatch) {
       char msg[96];
       snprintf(msg, sizeof(msg), "Vocabulario divergente: modelo=%u vs firmware=%u.",
                (unsigned)tny3_get_info()->hdr.vocab_size, (unsigned)TINY_BPE_VOCAB_SIZE);
-      pushStreamChunk(msg, false, 0, 0, false);
-      pushStreamChunk("", true, 0, 0, false);
+      pushStreamMsg(MSG_CHUNK, msg, 0, 0, false, 0, 0);
+      pushStreamMsg(MSG_DONE, "", 0, 0, false, 0, 0);
+      g_workerRunning = false;
       continue;
     }
 
     uint32_t t0 = millis();
-    char rag_snip[180];
+    char rag_snip[256];
     rag_snip[0] = '\0';
-    bool rag_used = false;
-    if (job.use_rag && tiny_rag_search(job.prompt, rag_snip, sizeof(rag_snip)) > 0) {
-      rag_used = true;
+    int rag_score = job.use_rag ? tiny_rag_search(job.prompt, rag_snip, sizeof(rag_snip)) : 0;
+    bool rag_used = (rag_score > 0);
+
+    if (rag_score >= 22 && g_ragDirect) {
+      const char *ans_ptr = (strncmp(rag_snip, "[RAG] ", 6) == 0) ? (rag_snip + 6) : rag_snip;
+      size_t alen = strlen(ans_ptr);
+      size_t off = 0;
+      int ch_toks = 0;
+      while (off < alen && !g_abortGen) {
+        size_t clen = alen - off;
+        if (clen > 48u) {
+          clen = 48u;
+          while (clen > 1u && (((uint8_t)ans_ptr[off + clen] & 0xC0u) == 0x80u)) {
+            clen--;
+          }
+        }
+        char chunk[56];
+        memcpy(chunk, ans_ptr + off, clen);
+        chunk[clen] = '\0';
+        pushStreamMsg(MSG_CHUNK, chunk, ++ch_toks, 0, true, 0, 0);
+        off += clen;
+      }
+      if (!g_abortGen && alen > 0u) {
+        pushHistoryTurn(job.prompt, ans_ptr);
+      }
+      pushStreamMsg(MSG_DONE, "", ch_toks, millis() - t0, true, 0, 0);
+      g_workerRunning = false;
+      continue;
     }
 
     const Tny3Info *info = tny3_get_info();
-    int ctx_len = (int)info->hdr.ctx_len;
-    size_t max_prompt = (ctx_len > 64) ? (size_t)(ctx_len - 48) : (size_t)(ctx_len - 16);
+    int ctx_len = info->active_ctx_len;
+    size_t max_prompt = (ctx_len > 96) ? (size_t)(ctx_len - 48) : (size_t)(ctx_len / 2);
+    if (max_prompt > 96u) max_prompt = 96u;
     if (max_prompt > TNY3_MAX_CTX - 16u) max_prompt = TNY3_MAX_CTX - 16u;
 
     size_t n_prompt = buildPromptTokens(job.prompt, rag_used ? rag_snip : NULL, prompt_ids, max_prompt);
     if (n_prompt == 0) {
-      pushStreamChunk("Erro ao codificar prompt BPE.", false, 0, 0, rag_used);
-      pushStreamChunk("", true, 0, 0, rag_used);
+      pushStreamMsg(MSG_CHUNK, "Erro ao codificar prompt BPE.", 0, 0, rag_used, 0, 0);
+      pushStreamMsg(MSG_DONE, "", 0, 0, rag_used, 0, 0);
+      g_workerRunning = false;
       continue;
     }
 
@@ -219,13 +271,17 @@ static void chatWorkerTask(void *pv) {
     int pos = 0;
     int next_tok = TINY_TOK_EOS;
     for (size_t i = 0; i < n_prompt && pos < ctx_len - 1; i++) {
+      if (g_abortGen) break;
       if (i + 1u == n_prompt) {
         next_tok = tny3_step_sample((int)prompt_ids[i], pos, g_logits, job.temperature, 16, &g_rngState);
       } else {
-        tny3_step_greedy((int)prompt_ids[i], pos, g_logits);
+        tny3_step_greedy((int)prompt_ids[i], pos, NULL);
       }
       pos++;
-      if ((i & 7u) == 7u) vTaskDelay(1);
+      if (!g_abortGen && (i == 0u || ((i + 1u) & 3u) == 0u || (i + 1u) == n_prompt)) {
+        pushStreamMsg(MSG_PROGRESS, "", 0, 0, rag_used, (int)(i + 1u), (int)n_prompt);
+      }
+      vTaskDelay(1);
     }
 
     TinyUtf8Stream utf8_st;
@@ -235,7 +291,7 @@ static void chatWorkerTask(void *pv) {
     reply_buf[0] = '\0';
     int gen_count = 0;
 
-    while (pos < ctx_len && gen_count < MAX_GEN_TOKENS) {
+    while (!g_abortGen && pos < ctx_len && gen_count < MAX_GEN_TOKENS) {
       if (next_tok == TINY_TOK_EOS || next_tok == TINY_TOK_USER || next_tok == TINY_TOK_BOS) {
         break;
       }
@@ -263,62 +319,78 @@ static void chatWorkerTask(void *pv) {
         }
         if (tpos > 0) {
           tok_utf8[tpos] = '\0';
-          pushStreamChunk(tok_utf8, false, gen_count + 1, 0, rag_used);
+          pushStreamMsg(MSG_CHUNK, tok_utf8, gen_count + 1, 0, rag_used, 0, 0);
         }
       }
 
       gen_count++;
-      if (pos + 1 >= ctx_len || gen_count >= MAX_GEN_TOKENS) break;
+      if (g_abortGen || pos + 1 >= ctx_len || gen_count >= MAX_GEN_TOKENS) break;
       next_tok = tny3_step_sample(next_tok, pos, g_logits, job.temperature, 16, &g_rngState);
       pos++;
       vTaskDelay(1);
     }
 
-    if (reply_len > 0) {
+    if (!g_abortGen && reply_len > 0) {
       pushHistoryTurn(job.prompt, reply_buf);
     }
     uint32_t elapsed = millis() - t0;
-    pushStreamChunk("", true, gen_count, elapsed, rag_used);
+    pushStreamMsg(MSG_DONE, "", gen_count, elapsed, rag_used, 0, 0);
+    g_workerRunning = false;
   }
 }
 
 static void mountFlashPartitions(void) {
   const esp_partition_t *mpart = esp_partition_find_first(
       ESP_PARTITION_TYPE_DATA, (esp_partition_subtype_t)0x99, "model_bin");
-  if (mpart && esp_partition_mmap(mpart, 0, mpart->size, ESP_PARTITION_MMAP_DATA,
-                                  &g_modelMmap, &g_modelHandle) == ESP_OK) {
-    const char *err = NULL;
-    if (tny3_init((const uint8_t *)g_modelMmap, mpart->size, &err)) {
-      const Tny3Info *info = tny3_get_info();
-      tny3_set_matvec_mode(TNY3_MATVEC_S3_PIE_SIMD);
-      size_t lbytes = (size_t)info->hdr.vocab_size * sizeof(float);
-      if (ESP.getFreeHeap() < 180000u && psramFound()) {
-        g_logits = (float *)ps_malloc(lbytes);
+  if (mpart) {
+    Tny3Header hdr;
+    memset(&hdr, 0, sizeof(hdr));
+    if (esp_partition_read(mpart, 0, &hdr, sizeof(hdr)) == ESP_OK &&
+        memcmp(hdr.magic, "TNY3", 4) == 0 &&
+        hdr.total_bytes >= sizeof(Tny3Header) &&
+        hdr.total_bytes <= mpart->size &&
+        esp_partition_mmap(mpart, 0, hdr.total_bytes, ESP_PARTITION_MMAP_DATA,
+                           &g_modelMmap, &g_modelHandle) == ESP_OK) {
+      const char *err = NULL;
+      if (tny3_init((const uint8_t *)g_modelMmap, hdr.total_bytes, &err)) {
+        const Tny3Info *info = tny3_get_info();
+        tny3_set_matvec_mode(TNY3_MATVEC_S3_PIE_SIMD);
+        size_t lbytes = (size_t)info->hdr.vocab_size * sizeof(float);
+        if (psramFound()) {
+          g_logits = (float *)ps_malloc(lbytes);
+          if (!g_logits) g_logits = (float *)malloc(lbytes);
+        } else {
+          g_logits = (float *)malloc(lbytes);
+        }
+        g_modelLoaded = (g_logits != NULL);
+        g_vocabMismatch = (info->hdr.vocab_size != (uint16_t)TINY_BPE_VOCAB_SIZE);
+        conPrintf("[TNY3] Modelo mapeado em 0x%08lX (%lu B | V=%u, CTX=%u ativo=%d, D=%u, L=%u, KV=%lu B, PSRAM=%s)\n",
+                  (unsigned long)(uintptr_t)g_modelMmap, (unsigned long)hdr.total_bytes,
+                  (unsigned)info->hdr.vocab_size, (unsigned)info->hdr.ctx_len, info->active_ctx_len,
+                  (unsigned)info->hdr.d, (unsigned)info->hdr.layers,
+                  (unsigned long)info->kv_ram_bytes, info->using_psram ? "SIM" : "NAO");
+        if (g_vocabMismatch) {
+          conPrintf("[AVISO] Vocabulario do modelo (%u) difere de tiny_vocab.h (%u)!\n",
+                    (unsigned)info->hdr.vocab_size, (unsigned)TINY_BPE_VOCAB_SIZE);
+        }
       } else {
-        g_logits = (float *)malloc(lbytes);
-      }
-      g_modelLoaded = (g_logits != NULL);
-      g_vocabMismatch = (info->hdr.vocab_size != (uint16_t)TINY_BPE_VOCAB_SIZE);
-      conPrintf("[TNY3] Modelo mapeado em 0x%08lX (V=%u, CTX=%u, D=%u, L=%u, KV=%lu B)\n",
-                (unsigned long)(uintptr_t)g_modelMmap, (unsigned)info->hdr.vocab_size,
-                (unsigned)info->hdr.ctx_len, (unsigned)info->hdr.d,
-                (unsigned)info->hdr.layers, (unsigned long)info->kv_ram_bytes);
-      if (g_vocabMismatch) {
-        conPrintf("[AVISO] Vocabulario do modelo (%u) difere de tiny_vocab.h (%u)!\n",
-                  (unsigned)info->hdr.vocab_size, (unsigned)TINY_BPE_VOCAB_SIZE);
+        conPrintf("[TNY3] Particao model_bin sem modelo valido (%s).\n", err ? err : "vazia");
       }
     } else {
-      conPrintf("[TNY3] Particao model_bin sem modelo valido (%s).\n", err ? err : "vazia");
+      conPrintf("[TNY3] Particao model_bin sem cabecalho TNY3 valido.\n");
     }
   }
 
   const esp_partition_t *rpart = esp_partition_find_first(
       ESP_PARTITION_TYPE_DATA, (esp_partition_subtype_t)0x9A, "rag_kb");
-  if (rpart && esp_partition_mmap(rpart, 0, rpart->size, ESP_PARTITION_MMAP_DATA,
-                                  &g_ragMmap, &g_ragHandle) == ESP_OK) {
-    if (tiny_rag_init_from_blob((const uint8_t *)g_ragMmap, rpart->size)) {
-      g_ragLoaded = true;
-      conPrintf("[RAG1] Base Micro-RAG mapeada em Flash.\n");
+  if (rpart) {
+    size_t rag_map_sz = (rpart->size < 524288u) ? rpart->size : 524288u;
+    if (esp_partition_mmap(rpart, 0, rag_map_sz, ESP_PARTITION_MMAP_DATA,
+                           &g_ragMmap, &g_ragHandle) == ESP_OK) {
+      if (tiny_rag_init_from_blob((const uint8_t *)g_ragMmap, rag_map_sz)) {
+        g_ragLoaded = true;
+        conPrintf("[RAG1] Base Micro-RAG mapeada em Flash (%lu B).\n", (unsigned long)rag_map_sz);
+      }
     }
   }
 }
@@ -349,19 +421,20 @@ static void handleRoot(void) {
       "<label><input id='rag' type='checkbox' checked> Micro-RAG</label>"
       "</div>"
       "<script>"
-      "async function refreshStatus(){let r=await fetch('/api/status');let j=await r.json();"
-      "document.getElementById('stats').textContent='D='+j.d+' L='+j.layers+' V='+j.vocab+' | Hist='+j.history+' | Heap='+Math.round(j.heap/1024)+'KB';}"
+      "async function refreshStatus(){try{let r=await fetch('/api/status');if(!r.ok)return;let j=await r.json();"
+      "document.getElementById('stats').textContent='D='+j.d+' L='+j.layers+' V='+j.vocab+' | Hist='+j.history+' | Heap='+Math.round(j.heap/1024)+'KB';}catch(e){}}"
       "function addMsg(cls,txt){let d=document.createElement('div');d.className='msg '+cls;d.textContent=txt;"
       "let c=document.getElementById('chat');c.appendChild(d);c.scrollTop=c.scrollHeight;return d;}"
-      "async function clearChat(){await fetch('/api/clear',{method:'POST'});addMsg('a','[Hist\u00f3rico limpo]');refreshStatus();}"
+      "async function clearChat(){try{let r=await fetch('/api/clear',{method:'POST'});if(r.ok){addMsg('a','[Hist\u00f3rico limpo]');refreshStatus();}}catch(e){}}"
       "function sendMsg(){let inp=document.getElementById('q'),btn=document.getElementById('btn');let q=inp.value.trim();if(!q||btn.disabled)return;"
-      "inp.value='';btn.disabled=true;addMsg('u',q);let bot=addMsg('a','...');let first=true;"
+      "inp.value='';btn.disabled=true;addMsg('u',q);let bot=addMsg('a','Pensando...');let first=true;"
       "let url='/api/chat?q='+encodeURIComponent(q)+'&temp='+encodeURIComponent(document.getElementById('tmp').value)+'&rag='+(document.getElementById('rag').checked?1:0);"
       "let es=new EventSource(url);es.onmessage=(ev)=>{let d=JSON.parse(ev.data);"
-      "if(d.t==='c'){if(first){bot.textContent='';first=false;}bot.textContent+=d.s;let c=document.getElementById('chat');c.scrollTop=c.scrollHeight;}"
+      "if(d.t==='p'){if(first)bot.textContent='Pensando ('+d.i+'/'+d.n+')...';}"
+      "else if(d.t==='c'){if(first){bot.textContent='';first=false;}bot.textContent+=d.s;let c=document.getElementById('chat');c.scrollTop=c.scrollHeight;}"
       "else if(d.t==='d'){if(first)bot.textContent='(sem resposta)';es.close();btn.disabled=false;refreshStatus();"
       "let tps=d.ms>0?(d.tok*1000/d.ms).toFixed(1):'0';document.getElementById('stats').textContent=d.tok+' tok em '+d.ms+' ms ('+tps+' tok/s)'+(d.rag?' [RAG]':'');}};"
-      "es.onerror=()=>{es.close();btn.disabled=false;};}"
+      "es.onerror=()=>{es.close();btn.disabled=false;if(first)bot.textContent='(conex\u00e3o interrompida \u2014 tente novamente)';};}"
       "refreshStatus();"
       "</script></body></html>";
   server.send_P(200, "text/html; charset=utf-8", HTML);
@@ -369,16 +442,16 @@ static void handleRoot(void) {
 
 static void handleStatus(void) {
   const Tny3Info *info = tny3_get_info();
-  char json[320];
+  char json[340];
   snprintf(json, sizeof(json),
-           "{\"model_loaded\":%s,\"vocab_mismatch\":%s,\"rag_loaded\":%s,\"d\":%u,\"layers\":%u,\"vocab\":%u,\"ctx\":%u,\"history\":%d,\"heap\":%lu,\"psram\":%lu}",
+           "{\"model_loaded\":%s,\"vocab_mismatch\":%s,\"rag_loaded\":%s,\"d\":%u,\"layers\":%u,\"vocab\":%u,\"ctx\":%d,\"history\":%d,\"heap\":%lu,\"psram\":%lu}",
            g_modelLoaded ? "true" : "false",
            g_vocabMismatch ? "true" : "false",
            g_ragLoaded ? "true" : "false",
            info ? (unsigned)info->hdr.d : 0u,
            info ? (unsigned)info->hdr.layers : 0u,
            info ? (unsigned)info->hdr.vocab_size : 0u,
-           info ? (unsigned)info->hdr.ctx_len : 0u,
+           info ? info->active_ctx_len : 0,
            g_histCount,
            (unsigned long)ESP.getFreeHeap(),
            (unsigned long)(psramFound() ? ESP.getFreePsram() : 0));
@@ -386,11 +459,13 @@ static void handleStatus(void) {
 }
 
 static void handleClear(void) {
-  if (g_busy) {
+  if (g_busy || g_workerRunning) {
     server.send(429, "application/json", "{\"error\":\"busy\"}");
     return;
   }
   g_busy = true;
+  g_abortGen = false;
+  g_workerRunning = true;
   xQueueReset(g_streamQueue);
   ChatJob job;
   memset(&job, 0, sizeof(job));
@@ -398,12 +473,13 @@ static void handleClear(void) {
   xQueueSend(g_jobQueue, &job, portMAX_DELAY);
   StreamMsg m;
   xQueueReceive(g_streamQueue, &m, pdMS_TO_TICKS(2000));
+  waitWorkerIdle(2000u);
   g_busy = false;
   server.send(200, "application/json", "{\"ok\":true}");
 }
 
 static void handleChatStream(void) {
-  if (g_busy) {
+  if (g_busy || g_workerRunning) {
     server.send(429, "application/json", "{\"error\":\"busy\"}");
     return;
   }
@@ -426,6 +502,8 @@ static void handleChatStream(void) {
   }
 
   g_busy = true;
+  g_abortGen = false;
+  g_workerRunning = true;
   xQueueReset(g_streamQueue);
 
   ChatJob job;
@@ -444,16 +522,32 @@ static void handleChatStream(void) {
                "Connection: close\r\n"
                "Access-Control-Allow-Origin: *\r\n\r\n");
 
+  bool got_done = false;
+  int out_toks = 0;
+  uint32_t out_ms = 0;
   StreamMsg msg;
   while (xQueueReceive(g_streamQueue, &msg, pdMS_TO_TICKS(20000)) == pdTRUE) {
-    if (!msg.done) {
+    if (msg.kind == MSG_PROGRESS) {
+      if (client.connected()) {
+        String pkt = "data: {\"t\":\"p\",\"i\":" + String(msg.prog_cur) +
+                     ",\"n\":" + String(msg.prog_total) + "}\n\n";
+        client.write((const uint8_t *)pkt.c_str(), pkt.length());
+      } else {
+        g_abortGen = true;
+      }
+    } else if (msg.kind == MSG_CHUNK) {
       if (client.connected()) {
         String pkt = "data: {\"t\":\"c\",\"s\":\"";
         appendJsonEscaped(pkt, msg.text);
         pkt += "\"}\n\n";
         client.write((const uint8_t *)pkt.c_str(), pkt.length());
+      } else {
+        g_abortGen = true;
       }
     } else {
+      got_done = true;
+      out_toks = msg.tokens;
+      out_ms = msg.elapsed_ms;
       if (client.connected()) {
         String pkt = "data: {\"t\":\"d\",\"tok\":" + String(msg.tokens) +
                      ",\"ms\":" + String((unsigned long)msg.elapsed_ms) +
@@ -465,7 +559,13 @@ static void handleChatStream(void) {
       break;
     }
   }
+  if (!got_done) {
+    g_abortGen = true;
+  }
   client.stop();
+  waitWorkerIdle(4000u);
+  conPrintf("\n[WEB] > %s -> %d tok em %lu ms%s\n> ",
+            q.c_str(), out_toks, (unsigned long)out_ms, got_done ? "" : " (abort)");
   g_busy = false;
 }
 
@@ -473,17 +573,18 @@ static void printStatus(void) {
   const Tny3Info *info = tny3_get_info();
   conPrintf("\n--- AMEBA-S3-CHAT Status (Core %d) ---\n", xPortGetCoreID());
   if (info) {
-    conPrintf("Modelo TNY3: D=%u | L=%u | Q=%u | KV=%u | HID=%u | V=%u | CTX=%u\n",
+    conPrintf("Modelo TNY3: D=%u | L=%u | Q=%u | KV=%u | HID=%u | V=%u | CTX=%u (ativo=%d)\n",
               (unsigned)info->hdr.d, (unsigned)info->hdr.layers, (unsigned)info->hdr.q_heads,
               (unsigned)info->hdr.kv_heads, (unsigned)info->hdr.hid,
-              (unsigned)info->hdr.vocab_size, (unsigned)info->hdr.ctx_len);
+              (unsigned)info->hdr.vocab_size, (unsigned)info->hdr.ctx_len, info->active_ctx_len);
   } else {
     conPrintf("Modelo TNY3: nao carregado\n");
   }
   conPrintf("BPE Header : TINY_BPE_VOCAB_SIZE=%u (%u merges)\n",
             (unsigned)TINY_BPE_VOCAB_SIZE, (unsigned)TINY_BPE_NUM_MERGES);
   conPrintf("Chat       : turnos=%d/%d | temp=%.2f | rag=%s\n",
-            g_histCount, MAX_HISTORY_TURNS, (double)g_temperature, g_ragEnabled ? "ON" : "OFF");
+            g_histCount, MAX_HISTORY_TURNS, (double)g_temperature,
+            !g_ragEnabled ? "OFF" : (g_ragDirect ? "HYBRID" : "NEURAL"));
   conPrintf("Heap livre : %lu B | PSRAM: %lu B\n",
             (unsigned long)ESP.getFreeHeap(),
             (unsigned long)(psramFound() ? ESP.getFreePsram() : 0));
@@ -492,7 +593,7 @@ static void printStatus(void) {
 
 static void runSerialCommand(const char *line) {
   if (strcmp(line, "/help") == 0) {
-    conPrintf("\nComandos: /status | /bench | /clear | /temp 0.4 | /rag on|off | <mensagem>\n");
+    conPrintf("\nComandos: /status | /bench | /clear | /temp 0.4 | /rag on|neural|off | <mensagem>\n");
   } else if (strcmp(line, "/status") == 0) {
     printStatus();
   } else if (strcmp(line, "/bench") == 0) {
@@ -505,8 +606,10 @@ static void runSerialCommand(const char *line) {
     conPrintf("[BENCH matvec W_gate] FP32=%lu us | INT8_MAC4=%lu us | PIE_SIMD=%lu us\n",
               (unsigned long)u0, (unsigned long)u1, (unsigned long)u2);
   } else if (strcmp(line, "/clear") == 0) {
-    if (g_busy) { conPrintf("[BUSY] Aguarde a geracao atual.\n"); return; }
+    if (g_busy || g_workerRunning) { conPrintf("[BUSY] Aguarde a geracao atual.\n"); return; }
     g_busy = true;
+    g_abortGen = false;
+    g_workerRunning = true;
     xQueueReset(g_streamQueue);
     ChatJob job;
     memset(&job, 0, sizeof(job));
@@ -514,6 +617,7 @@ static void runSerialCommand(const char *line) {
     xQueueSend(g_jobQueue, &job, portMAX_DELAY);
     StreamMsg m;
     xQueueReceive(g_streamQueue, &m, pdMS_TO_TICKS(2000));
+    waitWorkerIdle(2000u);
     g_busy = false;
     conPrintf("[CHAT] Historico multi-turno limpo.\n");
   } else if (strncmp(line, "/temp ", 6) == 0) {
@@ -524,13 +628,20 @@ static void runSerialCommand(const char *line) {
     conPrintf("[CHAT] Temperatura = %.2f\n", (double)g_temperature);
   } else if (strcmp(line, "/rag on") == 0) {
     g_ragEnabled = true;
-    conPrintf("[RAG] Micro-RAG ativado.\n");
+    g_ragDirect = true;
+    conPrintf("[RAG] Modo HYBRID ativado (Micro-RAG direto + TNY3).\n");
+  } else if (strcmp(line, "/rag neural") == 0) {
+    g_ragEnabled = true;
+    g_ragDirect = false;
+    conPrintf("[RAG] Modo NEURAL ativado (injeta <|ctx|> no TNY3).\n");
   } else if (strcmp(line, "/rag off") == 0) {
     g_ragEnabled = false;
     conPrintf("[RAG] Micro-RAG desativado.\n");
   } else {
-    if (g_busy) { conPrintf("[BUSY] Aguarde a geracao atual.\n"); return; }
+    if (g_busy || g_workerRunning) { conPrintf("[BUSY] Aguarde a geracao atual.\n"); return; }
     g_busy = true;
+    g_abortGen = false;
+    g_workerRunning = true;
     xQueueReset(g_streamQueue);
 
     ChatJob job;
@@ -541,16 +652,22 @@ static void runSerialCommand(const char *line) {
     xQueueSend(g_jobQueue, &job, portMAX_DELAY);
 
     conPrintf("AMEBA-S3> ");
+    bool got_done = false;
     StreamMsg m;
     while (xQueueReceive(g_streamQueue, &m, pdMS_TO_TICKS(20000)) == pdTRUE) {
-      if (!m.done) {
+      if (m.kind == MSG_PROGRESS) {
+        continue;
+      } else if (m.kind == MSG_CHUNK) {
         conPrintf("%s", m.text);
       } else {
+        got_done = true;
         conPrintf("\n  [%d tokens em %lu ms%s]\n",
                   m.tokens, (unsigned long)m.elapsed_ms, m.rag_used ? " | RAG" : "");
         break;
       }
     }
+    if (!got_done) g_abortGen = true;
+    waitWorkerIdle(4000u);
     g_busy = false;
   }
 }
@@ -567,8 +684,8 @@ void setup() {
   mountFlashPartitions();
 
   g_jobQueue = xQueueCreate(4, sizeof(ChatJob));
-  g_streamQueue = xQueueCreate(32, sizeof(StreamMsg));
-  xTaskCreatePinnedToCore(chatWorkerTask, "chat_worker", 12288, NULL, 2, NULL, 1);
+  g_streamQueue = xQueueCreate(16, sizeof(StreamMsg));
+  xTaskCreatePinnedToCore(chatWorkerTask, "chat_worker", 8192, NULL, 1, NULL, 1);
 
   WiFi.mode(WIFI_AP);
   WiFi.setSleep(false);
@@ -579,6 +696,12 @@ void setup() {
   server.on("/api/status", HTTP_GET, handleStatus);
   server.on("/api/chat", HTTP_GET, handleChatStream);
   server.on("/api/clear", HTTP_POST, handleClear);
+  server.on("/favicon.ico", HTTP_GET, []() { server.send(204); });
+  server.on("/generate_204", HTTP_GET, []() {
+    server.sendHeader("Location", "http://192.168.4.1/", true);
+    server.send(302, "text/plain", "");
+  });
+  server.on("/hotspot-detect.html", HTTP_GET, handleRoot);
   server.onNotFound(handleRoot);
   server.begin();
 

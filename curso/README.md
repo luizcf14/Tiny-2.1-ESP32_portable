@@ -22,6 +22,8 @@ flowchart TD
     M3 --> M4["Módulo 4: Arquitetura TNY3-S3 - RoPE, GQA, Q4_0/int8 QAT e mmap na Flash de 16 MB"]
     M4 --> M5["Módulo 5: Fábrica de Dados - Destilação Teacher-Student, Domínio Fechado e Micro-RAG"]
     M5 --> M6["Módulo 6: Do Prompt ao Pino - SIMD PIE, Dual-Core FreeRTOS e Agente IoT Físico"]
+    M6 --> M7["Módulo 7: Assistente Conversacional TNY3-S3 - BPE + Multi-Turno + Streaming SSE"]
+    M7 --> M8["Módulo 8 (Final): Copiloto MapBiomas - CSV/XLSX -> Micro-RAG + Fine-Tuning TNY3-S3"]
 ```
 
 | Módulo | Título | Carga Sugerida | O Que o Aluno Constrói / Domina | Link |
@@ -33,6 +35,7 @@ flowchart TD
 | **05** | **Fábrica de Dados e Destilação** | 4h | Gera datasets sintéticos limpos (Teacher → Student), implementa `<|act|>` e aposenta as regras manuais com Micro-RAG | [Abrir Módulo 5](./modulo-05-fabrica-dados-destilacao/README.md) |
 | **06** | **Projeto Final: Agente com SIMD e Dual-Core** | 5h | Acelera produto escalar com instruções vetoriais `PIE` (`128-bit`), separa Wi-Fi e inferência nos 2 núcleos e aciona hardware real | [Abrir Módulo 6](./modulo-06-agente-embarcado-simd/README.md) |
 | **07** | **Assistente Conversacional `TNY3-S3`** | 5h | Une BPE UTF-8, `TNY3` (`mmap` + PIE SIMD), histórico multi-turno e streaming SSE em um chatbot 100% offline no ESP32-S3 | [Abrir Módulo 7](./modulo-07-assistente-conversacional-tny3/README.md) |
+| **08** | **Copiloto MapBiomas (CSV/XLSX → RAG & Pesos)** | 6h | Ingere dados tabulares do MapBiomas Col. 11 na raiz em Micro-RAG (`rag_kb.bin`) e/ou Pesos (`TNY3-S3`), com `tiny_rag` escalado e Web UI com seletor de modo | [Abrir Módulo 8](./modulo-08-mapbiomas-rag-e-pesos-s3/README.md) |
 
 ---
 

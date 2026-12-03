@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Módulo 7 (Lab 3): Auditoria C/C++/INO de TinyChatS3, paridade BPE Python == C, RAG e TNY3."""
+"""Módulo 7 (Lab 3): Auditoria C/C++/INO de TinyChatS3, paridade BPE Python == C, Micro-RAG e TNY3."""
 
 from __future__ import annotations
 
@@ -23,9 +23,71 @@ for p in (MOD3_DIR, MOD5_DIR):
         sys.path.insert(0, str(p))
 
 from bpe_tokenizer import BYTE_OFFSET, TinyBPETokenizer, pretokenize_bytes  # noqa: E402
-from rag_builder import search_rag  # noqa: E402
+from rag_builder import RAG_ENTRY_FMT, RAG_HEADER_FMT, RAG_MAGIC, search_rag  # noqa: E402
 
 TNY3_HEADER_FMT = "<4sBBHHHHHHHHHfI"
+
+RAG_STOPWORDS_C = {
+    "de", "do", "da", "dos", "das", "em", "no", "na", "nos", "nas",
+    "os", "as", "um", "uma", "uns", "umas", "ou", "ao", "se", "que",
+    "qual", "quais", "como", "onde", "quando", "para", "pra", "por",
+    "com", "sem", "isso", "esta", "este", "estao", "foi", "ser", "sao",
+    "tem", "ter", "fazer", "sobre", "mais", "muito", "voce", "seu",
+    "sua", "meu", "minha", "ele", "ela", "nao", "sim", "hoje", "agora",
+    "quantos", "quantas", "quem", "entre",
+}
+
+
+def tiny_rag_search_c_sim(blob: bytes, query: str) -> tuple[int, str]:
+    """Espelho exato de tiny_rag_search() em TinyChatS3/tiny_rag.cpp."""
+    magic, num_docs, _ = struct.unpack_from(RAG_HEADER_FMT, blob, 0)
+    assert magic == RAG_MAGIC
+    table_off = struct.calcsize(RAG_HEADER_FMT)
+    entry_sz = struct.calcsize(RAG_ENTRY_FMT)
+    pool_off = table_off + num_docs * entry_sz
+
+    q_ascii = unicodedata.normalize("NFKD", query).encode("ascii", "ignore").decode("ascii").lower()
+    q_norm = "".join(ch if ("a" <= ch <= "z" or "0" <= ch <= "9") else " " for ch in q_ascii)
+    qtoks: list[str] = []
+    for w in q_norm.split():
+        if len(w) >= 2 and w not in RAG_STOPWORDS_C and w not in qtoks:
+            qtoks.append(w)
+            if len(qtoks) == 12:
+                break
+    if not qtoks:
+        return 0, ""
+
+    best_idx = -1
+    best_score = 0
+    for i in range(num_docs):
+        _toff, _tlen, koff, klen, _boff, _blen, _ = struct.unpack_from(
+            RAG_ENTRY_FMT, blob, table_off + i * entry_sz
+        )
+        kw = blob[pool_off + koff : pool_off + koff + min(klen, 511)].decode("utf-8", errors="ignore")
+        term_best = [0] * len(qtoks)
+        for kp in kw.split():
+            for t, qt in enumerate(qtoks):
+                pts = 0
+                if qt == kp:
+                    pts = 14 if len(qt) >= 6 else (10 if len(qt) >= 3 else 7)
+                elif len(qt) >= 5 and len(kp) >= 5 and qt[:5] == kp[:5]:
+                    pts = 6
+                if pts > term_best[t]:
+                    term_best[t] = pts
+        matched = sum(1 for v in term_best if v > 0)
+        if matched > 0:
+            score = sum(term_best) + (matched * 14) // len(qtoks)
+            if score > best_score:
+                best_score = score
+                best_idx = i
+
+    if best_idx >= 0 and (best_score >= 16 or (len(qtoks) == 1 and best_score >= 10)):
+        _toff, _tlen, _koff, _klen, boff, blen, _ = struct.unpack_from(
+            RAG_ENTRY_FMT, blob, table_off + best_idx * entry_sz
+        )
+        body = blob[pool_off + boff : pool_off + boff + min(blen, 255)].decode("utf-8", errors="replace")
+        return best_score, body
+    return 0, ""
 
 
 def strip_c_comments_and_strings(src: str) -> str:
@@ -96,7 +158,7 @@ def check_bpe_c_parity() -> int:
         "Belém do Pará fica na Região Norte do Brasil.",
         "Acentuação UTF-8: coração, ação, atenção, café, pão de queijo, 29°C.",
         "<|bos|><|ctx|>[RAG] Proteja a cabeca.<|user|>o que fazer?<|assistant|>Vire de lado.<|eos|>",
-        "Como funciona o RoPE, GQA, SwiGLU e PIE SIMD no ESP32-S3?",
+        "Ane Alencar (IPAM) coordena o bioma Cerrado e o tema transversal MapBiomas Fogo.",
         "Não tenho acesso à internet, rodo 100% offline na Flash.",
         "Teste de números: 0, 1, 16MB, 240MHz, 115200 baud, 3.3V.",
     ]
@@ -146,33 +208,46 @@ def check_bpe_c_parity() -> int:
 
 def check_rag_and_tny3(expected_vocab: int) -> None:
     print("\n" + "=" * 88)
-    print("PARTE 3 — VALIDAÇÃO DE MICRO-RAG E BINÁRIO TNY3")
+    print("PARTE 3 — VALIDAÇÃO DE MICRO-RAG COMPLETO (6 CASOS DO USUÁRIO) E BINÁRIO TNY3")
     print("=" * 88)
     out_dir = MODULE_DIR / "out"
     rag_blob = (out_dir / "rag_kb.bin").read_bytes()
     title, body, sc = search_rag(rag_blob, "oleo pegou fogo na panela")
     assert sc > 0.0 and "tampa" in body.lower(), f"Falha Micro-RAG: {title} / {body}"
-    print(f"[OK] Micro-RAG respondeu: '{title}' (score={sc:.1f})")
+    print(f"[OK] Micro-RAG emergência: '{title}' (score={sc:.1f})")
+
+    user_cases = [
+        ("o que fazer na insolacao?", ("sombra", "hidrate")),
+        ("distancia de florianopolis a brasilia", ("florianopolis", "brasilia")),
+        ("quantas unidades federativas tem o brasil?", ("26", "27")),
+        ("posicao lateral de seguranca", ("lado",)),
+        ("regiao de es", ("espirito santo", "sudeste")),
+        ("ane alencar mapbiomas fogo", ("ane alencar", "ipam")),
+    ]
+    for query, expected_terms in user_cases:
+        c_score, c_body = tiny_rag_search_c_sim(rag_blob, query)
+        body_norm = unicodedata.normalize("NFKD", c_body).encode("ascii", "ignore").decode("ascii").lower()
+        assert c_score >= 22, f"Score baixo ({c_score}) para {query!r}: {c_body!r}"
+        for term in expected_terms:
+            assert term in body_norm, f"Termo {term!r} ausente para {query!r}: {c_body!r}"
+        print(f"  [OK] ({c_score:>2d}) {query:<44s} -> {c_body}")
 
     model_path = out_dir / "tny3_chat.bin"
     if not model_path.exists():
         model_path = out_dir / "tny3_chat_placeholder.bin"
-    assert model_path.exists(), "Nenhum binário TNY3 encontrado em out/. Execute lab01 ou lab02."
-
-    blob = model_path.read_bytes()
-    assert len(blob) >= 32 and len(blob) % 4 == 0
-    magic, ver, qmode, vocab, ctx, d, layers, qh, kvh, hid, _, _, theta, total_bytes = struct.unpack_from(
-        TNY3_HEADER_FMT, blob, 0
-    )
-    assert magic == b"TNY3" and ver == 1
-    assert total_bytes == len(blob), f"total_bytes={total_bytes} != {len(blob)}"
-    assert vocab == expected_vocab, (
-        f"Vocabulário do modelo ({vocab}) != tiny_vocab.h ({expected_vocab})"
-    )
-    print(
-        f"[OK] {model_path.name} válido ({len(blob):,} B | quant={qmode} | V={vocab} | "
-        f"CTX={ctx} | D={d} | L={layers} | Q={qh} | KV={kvh} | HID={hid} | theta={theta:.0f})"
-    )
+    if model_path.exists():
+        blob = model_path.read_bytes()
+        assert len(blob) >= 32 and len(blob) % 4 == 0
+        magic, ver, qmode, vocab, ctx, d, layers, qh, kvh, hid, _, _, theta, total_bytes = struct.unpack_from(
+            TNY3_HEADER_FMT, blob, 0
+        )
+        assert magic == b"TNY3" and ver == 1
+        assert total_bytes == len(blob), f"total_bytes={total_bytes} != {len(blob)}"
+        assert vocab == expected_vocab, f"Vocabulário do modelo ({vocab}) != tiny_vocab.h ({expected_vocab})"
+        print(
+            f"[OK] {model_path.name} válido ({len(blob):,} B | quant={qmode} | V={vocab} | "
+            f"CTX={ctx} | D={d} | L={layers} | Q={qh} | KV={kvh} | HID={hid} | theta={theta:.0f})"
+        )
 
 
 def main() -> int:

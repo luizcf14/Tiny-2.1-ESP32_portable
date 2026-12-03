@@ -20,6 +20,23 @@ static const FallbackFicha FALLBACK_FICHAS[] = {
     {NULL, NULL}
 };
 
+static const char *const RAG_STOPWORDS[] = {
+    "de", "do", "da", "dos", "das", "em", "no", "na", "nos", "nas",
+    "os", "as", "um", "uma", "uns", "umas", "ou", "ao", "se", "que",
+    "qual", "quais", "como", "onde", "quando", "para", "pra", "por",
+    "com", "sem", "isso", "esta", "este", "estao", "foi", "ser", "sao",
+    "tem", "ter", "fazer", "sobre", "mais", "muito", "voce", "seu",
+    "sua", "meu", "minha", "ele", "ela", "nao", "sim", "hoje", "agora",
+    "quantos", "quantas", "quem", "entre", NULL
+};
+
+static bool is_stopword(const char *w) {
+    for (int i = 0; RAG_STOPWORDS[i]; i++) {
+        if (strcmp(w, RAG_STOPWORDS[i]) == 0) return true;
+    }
+    return false;
+}
+
 static void ascii_lower(const char *src, char *dst, size_t cap) {
     size_t n = 0;
     for (size_t i = 0; src && src[i] && n + 1 < cap; i++) {
@@ -27,15 +44,13 @@ static void ascii_lower(const char *src, char *dst, size_t cap) {
         if (c == 0xC3u && src[i + 1]) {
             unsigned char n2 = (unsigned char)src[i + 1];
             i++;
-            if (n2 >= 0x80u && n2 <= 0x85u) c = 'a';
-            else if (n2 >= 0xA0u && n2 <= 0xA5u) c = 'a';
+            if ((n2 >= 0x80u && n2 <= 0x85u) || (n2 >= 0xA0u && n2 <= 0xA5u)) c = 'a';
             else if (n2 == 0x87u || n2 == 0xA7u) c = 'c';
-            else if (n2 >= 0x88u && n2 <= 0x8Bu) c = 'e';
-            else if (n2 >= 0xA8u && n2 <= 0xABu) c = 'e';
-            else if (n2 >= 0x92u && n2 <= 0x96u) c = 'o';
-            else if (n2 >= 0xB2u && n2 <= 0xB6u) c = 'o';
-            else if (n2 >= 0x99u && n2 <= 0x9Cu) c = 'u';
-            else if (n2 >= 0xB9u && n2 <= 0xBCu) c = 'u';
+            else if ((n2 >= 0x88u && n2 <= 0x8Bu) || (n2 >= 0xA8u && n2 <= 0xABu)) c = 'e';
+            else if ((n2 >= 0x8Cu && n2 <= 0x8Fu) || (n2 >= 0xACu && n2 <= 0xAFu)) c = 'i';
+            else if (n2 == 0x91u || n2 == 0xB1u) c = 'n';
+            else if ((n2 >= 0x92u && n2 <= 0x96u) || (n2 >= 0xB2u && n2 <= 0xB6u)) c = 'o';
+            else if ((n2 >= 0x99u && n2 <= 0x9Cu) || (n2 >= 0xB9u && n2 <= 0xBCu)) c = 'u';
             else c = ' ';
         } else if (c >= 'A' && c <= 'Z') {
             c = (unsigned char)(c + ('a' - 'A'));
@@ -64,10 +79,30 @@ int tiny_rag_search(const char *query_utf8, char *snippet_out, size_t cap) {
     snippet_out[0] = '\0';
     if (!query_utf8) return 0;
 
-    char qnorm[160];
+    char qnorm[192];
     ascii_lower(query_utf8, qnorm, sizeof(qnorm));
 
     if (g_rag_blob && g_rag_docs > 0) {
+        char *qtoks[12];
+        int n_qtoks = 0;
+        char *p = qnorm;
+        while (*p && n_qtoks < 12) {
+            while (*p == ' ') p++;
+            if (!*p) break;
+            char *end = p;
+            while (*end && *end != ' ') end++;
+            if (*end) *end++ = '\0';
+            if (strlen(p) >= 2u && !is_stopword(p)) {
+                bool dup = false;
+                for (int k = 0; k < n_qtoks; k++) {
+                    if (strcmp(qtoks[k], p) == 0) { dup = true; break; }
+                }
+                if (!dup) qtoks[n_qtoks++] = p;
+            }
+            p = end;
+        }
+        if (n_qtoks == 0) return 0;
+
         size_t table_off = sizeof(Rag1Header);
         size_t pool_off = table_off + (size_t)g_rag_docs * sizeof(Rag1Entry);
         int best_idx = -1;
@@ -76,34 +111,57 @@ int tiny_rag_search(const char *query_utf8, char *snippet_out, size_t cap) {
         for (uint16_t i = 0; i < g_rag_docs; i++) {
             Rag1Entry ent;
             memcpy(&ent, g_rag_blob + table_off + (size_t)i * sizeof(Rag1Entry), sizeof(Rag1Entry));
-            char kw[160];
+            char kw[512];
             size_t kl = ent.kw_len < sizeof(kw) - 1u ? ent.kw_len : sizeof(kw) - 1u;
             memcpy(kw, g_rag_blob + pool_off + ent.kw_off, kl);
             kw[kl] = '\0';
 
-            int score = 0;
-            char qcopy[160];
-            snprintf(qcopy, sizeof(qcopy), "%s", qnorm);
-            char *p = qcopy;
-            while (*p) {
-                while (*p == ' ') p++;
-                if (!*p) break;
-                char *end = p;
-                while (*end && *end != ' ') end++;
-                if (*end) *end++ = '\0';
-                if (strlen(p) >= 3u && strstr(kw, p) != NULL) score += 3;
-                p = end;
+            int term_best[12];
+            for (int t = 0; t < n_qtoks; t++) term_best[t] = 0;
+
+            char *kp = kw;
+            while (*kp) {
+                while (*kp == ' ') kp++;
+                if (!*kp) break;
+                char *kend = kp;
+                while (*kend && *kend != ' ') kend++;
+                if (*kend) *kend++ = '\0';
+                size_t klen = strlen(kp);
+                for (int t = 0; t < n_qtoks; t++) {
+                    size_t qlen = strlen(qtoks[t]);
+                    int pts = 0;
+                    if (strcmp(qtoks[t], kp) == 0) {
+                        pts = (qlen >= 6u) ? 14 : ((qlen >= 3u) ? 10 : 7);
+                    } else if (qlen >= 5u && klen >= 5u && strncmp(qtoks[t], kp, 5u) == 0) {
+                        pts = 6;
+                    }
+                    if (pts > term_best[t]) term_best[t] = pts;
+                }
+                kp = kend;
             }
-            if (score > best_score) {
-                best_score = score;
-                best_idx = (int)i;
+
+            int score = 0;
+            int matched = 0;
+            for (int t = 0; t < n_qtoks; t++) {
+                if (term_best[t] > 0) {
+                    score += term_best[t];
+                    matched++;
+                }
+            }
+            if (matched > 0) {
+                score += (matched * 14) / n_qtoks;
+                if (score > best_score) {
+                    best_score = score;
+                    best_idx = (int)i;
+                }
             }
         }
 
-        if (best_idx >= 0 && best_score >= 3) {
+        bool ok = (best_idx >= 0) && (best_score >= 16 || (n_qtoks == 1 && best_score >= 10));
+        if (ok) {
             Rag1Entry best;
             memcpy(&best, g_rag_blob + table_off + (size_t)best_idx * sizeof(Rag1Entry), sizeof(Rag1Entry));
-            char body[240];
+            char body[256];
             size_t bl = best.body_len < sizeof(body) - 1u ? best.body_len : sizeof(body) - 1u;
             memcpy(body, g_rag_blob + pool_off + best.body_off, bl);
             body[bl] = '\0';
@@ -116,7 +174,7 @@ int tiny_rag_search(const char *query_utf8, char *snippet_out, size_t cap) {
     for (int i = 0; FALLBACK_FICHAS[i].kw; i++) {
         if (strstr(qnorm, FALLBACK_FICHAS[i].kw) != NULL) {
             snprintf(snippet_out, cap, "%s", FALLBACK_FICHAS[i].snippet);
-            return 3;
+            return 18;
         }
     }
     return 0;
